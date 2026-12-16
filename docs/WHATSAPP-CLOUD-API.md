@@ -41,3 +41,7 @@ token from Meta's Embedded Signup flow with the required permissions.
    `https://YOUR_BUSINESS_OS_DOMAIN/api/whatsapp/webhook`
 4. Subscribe the WhatsApp Business Account to the app.
 5. Supply a token per tenant through the authenticated account-connect flow.
+
+## Frontend integration example
+
+`frontend/examples/whatsapp.js` contains the authenticated client helpers for future UI integration. It is not part of the deployed application until a frontend screen imports the helpers. The server endpoints remain available independently.
