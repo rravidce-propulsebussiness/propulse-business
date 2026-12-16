@@ -36,7 +36,7 @@ function contentPath(project){
 async function readThumbnail(project){
   const key=thumbnailReference(project);
   if(!key)return null;
-  const result=await s3.getObjectBuffer(key,{maxBytes:4*1024*1024,timeoutMs:12000});
+  const result=await s3.getObjectBuffer(key,{maxBytes:4*1024*1024,timeoutMs:12000,headerAuthFallback:true});
   const image=result.buffer;
   if(!Buffer.isBuffer(image)||image.length<1024||image.length>4*1024*1024
     ||image[0]!==255||image[1]!==216||image[2]!==255)

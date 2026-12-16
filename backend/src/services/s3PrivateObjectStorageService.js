@@ -203,12 +203,23 @@ async function headObject(key,{configOverride,timeoutMs}={}){
     return{size:Number.isFinite(size)?size:0,etag,contentType:String(response.headers.get('content-type')||'').split(';')[0].trim().toLowerCase()||null,sourceEtag:String(response.headers.get('x-amz-meta-source-etag')||'').trim()||null};
   }catch(error){if(error.providerStatus===404)return null;throw error}
 }
-async function getObjectBuffer(key,{maxBytes=6*1024*1024,configOverride,timeoutMs=TIMEOUT_MS}={}){
+async function getObjectBuffer(key,{maxBytes=6*1024*1024,configOverride,timeoutMs=TIMEOUT_MS,headerAuthFallback=false}={}){
   const safeTimeout=Math.min(120000,Math.max(1000,Number(timeoutMs)||TIMEOUT_MS));
   const url=buildPresignedGetUrl(key,{configOverride}),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),safeTimeout);timer.unref?.();
   try{
-    const response=await fetch(url,{signal:controller.signal});
-    if(!response.ok)throw Object.assign(new Error('Private object read failed (HTTP '+response.status+')'),{code:'PRIVATE_OBJECT_STORAGE_READ_FAILED',providerStatus:response.status});
+    let response=await fetch(url,{signal:controller.signal});
+    // Public JPEGs are fetched server-side. If query authentication is rejected,
+    // retry with SigV4 headers, using the same configured private object and timeout.
+    if(headerAuthFallback&&[401,403].includes(response.status)){
+      await response.body?.cancel().catch(()=>{});
+      const cfg=config(configOverride||{}),signedUrl=objectUrl(key,cfg);
+      response=await fetch(signedUrl,{method:'GET',headers:authorizationHeaders('GET',signedUrl,{cfg}),
+        redirect:'error',signal:controller.signal});
+    }
+    if(!response.ok){
+      await response.body?.cancel().catch(()=>{});
+      throw Object.assign(new Error('Private object read failed (HTTP '+response.status+')'),{code:'PRIVATE_OBJECT_STORAGE_READ_FAILED',providerStatus:response.status});
+    }
     return{buffer:await readLimited(response,Number(maxBytes)||6*1024*1024),contentType:String(response.headers.get('content-type')||'').split(';')[0].trim().toLowerCase()||null};
   }catch(error){if(error?.name==='AbortError')throw Object.assign(new Error('Private object storage read timed out'),{code:'PRIVATE_OBJECT_STORAGE_TIMEOUT'});throw error}
   finally{clearTimeout(timer)}

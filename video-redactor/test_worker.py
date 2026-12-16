@@ -1,5 +1,8 @@
 """Verify project videos retain their original frames and music."""
 import importlib.util
+import io
+import os
+from unittest import mock
 from pathlib import Path
 import subprocess
 import tempfile
@@ -125,6 +128,70 @@ class CompressionSwitchTests(unittest.TestCase):
             stats = worker.transcode(src, out, settings)
             self.assertEqual(stats["video"], "unchanged (compression would not reduce size)")
             self.assertEqual(stream_hash(src, "v"), stream_hash(out, "v"))
+
+
+class ThumbnailRecoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.client = mock.Mock()
+        self.ref = worker.PREFIX + "business-project-thumbnails/7-3-" + "a"*32 + ".jpg"
+        self.jpeg = b"\xff\xd8\xff" + b"\x01"*1100 + b"\xff\xd9"
+
+    def response(self, data, size=None):
+        body = io.BytesIO(data)
+        self.client.get_object.return_value = {
+            "ContentLength": len(data) if size is None else size, "Body": body,
+        }
+        return body
+
+    def test_valid_thumbnail_is_read_and_closed(self):
+        body = self.response(self.jpeg)
+        self.assertTrue(worker.stored_thumbnail_valid(self.client, "bucket", self.ref, 7, 3))
+        self.assertTrue(body.closed)
+
+    def test_corrupt_oversized_and_truncated_thumbnails_require_repair(self):
+        for data, size in [(b"x"*1100, None), (self.jpeg[:-2], None),
+                           (self.jpeg, worker.THUMBNAIL_MAX_BYTES+1),
+                           (self.jpeg, len(self.jpeg)+20)]:
+            with self.subTest(size=size, length=len(data)):
+                body = self.response(data, size)
+                self.assertFalse(worker.stored_thumbnail_valid(self.client, "bucket", self.ref, 7, 3))
+                self.assertTrue(body.closed)
+
+    def test_wrong_project_reference_is_never_read(self):
+        self.assertFalse(worker.stored_thumbnail_valid(self.client, "bucket", self.ref, 7, 4))
+        self.client.get_object.assert_not_called()
+
+    def test_missing_key_is_repairable_but_permission_error_is_not(self):
+        self.client.get_object.side_effect = worker.ClientError(
+            {"Error":{"Code":"NoSuchKey"}}, "GetObject")
+        self.assertFalse(worker.stored_thumbnail_valid(self.client, "bucket", self.ref, 7, 3))
+        self.client.get_object.side_effect = worker.ClientError(
+            {"Error":{"Code":"AccessDenied"}}, "GetObject")
+        with self.assertRaises(worker.ClientError):
+            worker.stored_thumbnail_valid(self.client, "bucket", self.ref, 7, 3)
+
+    def test_existing_corrupt_reference_is_replaced_with_compare_and_swap(self):
+        source = worker.PREFIX + "business-projects/source.mp4"
+        derivative = worker.PREFIX + "business-project-redacted/7-3-" + "b"*32 + ".mp4"
+        connection = mock.MagicMock()
+        select = mock.Mock()
+        select.fetchall.return_value = [(3,source,derivative,7,self.ref,source)]
+        update = mock.Mock()
+        update.fetchone.return_value = (3,)
+        connection.execute.side_effect = [select,update]
+        with mock.patch.dict(os.environ, {"PRIVATE_OBJECT_STORAGE_BUCKET":"bucket"}), \
+             mock.patch.object(worker, "stored_thumbnail_valid", side_effect=[False,True]), \
+             mock.patch.object(worker, "generate_thumbnail", return_value=43.0):
+            self.assertTrue(worker.backfill_existing_thumbnail(connection,self.client))
+        self.client.download_file.assert_called_once()
+        self.client.upload_file.assert_called_once()
+        self.client.delete_object.assert_not_called()
+        sql, params = connection.execute.call_args.args
+        self.assertIn("video_thumbnail_url IS NOT DISTINCT FROM %s",sql)
+        self.assertIn("video_thumbnail_source_url IS NOT DISTINCT FROM %s",sql)
+        self.assertNotIn("video_reward_status",sql)
+        self.assertEqual(params[-2:],(self.ref,source))
+        self.assertNotEqual(params[0],self.ref)
 
 
 if __name__ == "__main__":
