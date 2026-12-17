@@ -361,7 +361,7 @@ router.get('/project-video-thumbnail/:projectKey',async(req,res)=>{
     return res.status(200).send(image);
   }catch(error){
     if(error?.providerStatus===404)return res.status(404).end();
-    console.error('Public video thumbnail failed:',error?.message||error);
+    console.error('Public video thumbnail failed:',{project:key,code:error?.code||'THUMBNAIL_READ_FAILED',providerStatus:error?.providerStatus||null,message:error?.message||'Unknown error'});
     res.setHeader('Cache-Control','no-store');
     res.setHeader('Retry-After','30');
     return res.status(503).end();

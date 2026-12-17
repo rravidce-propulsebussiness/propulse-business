@@ -91,4 +91,42 @@ const syntax=spawnSync(pythonBin,['-c','import ast, pathlib; ast.parse(pathlib.P
   {cwd:root,encoding:'utf8',timeout:10000});
 if(syntax.error&&syntax.error.code!=='ENOENT')throw syntax.error;
 if(!syntax.error)assert.equal(syntax.status,0,'Python video thumbnail worker must parse: '+syntax.stderr);
-console.log('Video SEO, authentic thumbnail, privacy-safe media paths, initial HTML and migration tests passed.');
+// The public thumbnail proxy retries rejected query signatures with private
+// header authentication, without redirecting browsers or relaxing the JPEG check.
+async function checkThumbnailRead(){
+  const s3=require('../src/services/s3PrivateObjectStorageService');
+  const env={PRIVATE_OBJECT_STORAGE_ENDPOINT:'https://objects.example.test',
+    PRIVATE_OBJECT_STORAGE_BUCKET:'private-test',PRIVATE_OBJECT_STORAGE_REGION:'auto',
+    PRIVATE_OBJECT_STORAGE_ACCESS_KEY_ID:'test-access',PRIVATE_OBJECT_STORAGE_SECRET_ACCESS_KEY:'test-secret'};
+  const previous=Object.fromEntries(Object.keys(env).map(key=>[key,process.env[key]]));
+  const originalFetch=global.fetch;
+  Object.assign(process.env,env);
+  const bytes=Buffer.concat([Buffer.from([255,216,255]),Buffer.alloc(1200,1),Buffer.from([255,217])]);
+  const requests=[];
+  try{
+    global.fetch=async(url,options)=>{
+      requests.push({url:new URL(url),options});
+      return requests.length===1?new Response('Forbidden',{status:403}):new Response(bytes,{status:200});
+    };
+    assert.deepEqual(await video.readThumbnail(ready),bytes);
+    assert.equal(requests.length,2);
+    assert(requests[0].url.searchParams.has('X-Amz-Signature'));
+    assert.equal(requests[1].url.search,'');
+    assert.equal(requests[1].url.pathname,requests[0].url.pathname);
+    assert.match(requests[1].options.headers.Authorization,/^AWS4-HMAC-SHA256 /);
+    assert.equal(requests[1].options.redirect,'error');
+    requests.length=0;
+    global.fetch=async()=>{requests.push(1);return new Response('Not found',{status:404})};
+    await assert.rejects(video.readThumbnail(ready),error=>error.providerStatus===404);
+    assert.equal(requests.length,1,'Missing objects must not be retried with alternate authentication');
+    global.fetch=async()=>new Response(Buffer.alloc(1500),{status:200});
+    await assert.rejects(video.readThumbnail(ready),/Invalid video thumbnail JPEG/);
+  }finally{
+    global.fetch=originalFetch;
+    for(const [key,value] of Object.entries(previous)){
+      if(value===undefined)delete process.env[key];else process.env[key]=value;
+    }
+  }
+}
+checkThumbnailRead().then(()=>console.log('Video SEO, authentic thumbnail, privacy-safe media paths, initial HTML and migration tests passed.'))
+  .catch(error=>{console.error(error);process.exitCode=1});

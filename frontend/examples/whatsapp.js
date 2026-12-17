@@ -1,4 +1,4 @@
-import { authRequest } from '../utils/auth'
+import { authRequest } from '../src/utils/auth'
 
 export function listWhatsAppAccounts() {
   return authRequest('/whatsapp/accounts')

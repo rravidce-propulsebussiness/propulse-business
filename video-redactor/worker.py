@@ -10,6 +10,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import subprocess
 import tempfile
 import time
@@ -19,6 +20,7 @@ from pathlib import Path
 import boto3
 import psycopg
 from botocore.config import Config
+from botocore.exceptions import ClientError
 
 LOG = logging.getLogger("propulse.video_processor")
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO").upper())
@@ -217,58 +219,104 @@ def thumbnail_key(job):
         +str(job["owner"])+"-"+str(job["id"])+"-"+uuid.uuid4().hex+".jpg")
 
 
+THUMBNAIL_MAX_BYTES = 4 * 1024 * 1024
+THUMBNAIL_CHECK_LIMIT = 25
+
+
+def stored_thumbnail_valid(client, bucket, reference, owner, project_id):
+    """Verify actual bytes, not just the DB reference. Never read an unrelated object."""
+    prefix = PREFIX + "business-project-thumbnails/"
+    if not reference or not re.fullmatch(
+        re.escape(prefix + str(owner) + "-" + str(project_id) + "-") + r"[a-f0-9]{32}\.jpg",
+        reference,
+    ):
+        return False
+    try:
+        response = client.get_object(Bucket=bucket, Key=reference[len(PREFIX):])
+    except ClientError as exc:
+        # An absent key is repairable. Permission, bucket, network and service
+        # errors are operational failures, not evidence that the object is bad.
+        if str(exc.response.get("Error", {}).get("Code", "")) in ("NoSuchKey", "NotFound", "404"):
+            return False
+        raise
+    body = response["Body"]
+    try:
+        size = response.get("ContentLength")
+        if not isinstance(size, int) or not 1024 <= size <= THUMBNAIL_MAX_BYTES:
+            return False
+        data = body.read(THUMBNAIL_MAX_BYTES + 1)
+        return (len(data) == size and data.startswith(b"\xff\xd8\xff")
+                and data.rstrip(b"\x00").endswith(b"\xff\xd9"))
+    finally:
+        body.close()
+
+
 def backfill_existing_thumbnail(connection, client):
-    """Produce one thumbnail for an already-ready video, without changing rewards or playback."""
+    """Repair one missing, stale or corrupt thumbnail without changing playback or rewards."""
     with connection.transaction():
-        row=connection.execute("""
-            SELECT p.id,p.video_url,p.video_redacted_url,bp.user_id
+        rows = connection.execute("""
+            SELECT p.id,p.video_url,p.video_redacted_url,bp.user_id,
+                   p.video_thumbnail_url,p.video_thumbnail_source_url
             FROM business_profile_projects p
             JOIN business_profiles bp ON bp.id=p.business_profile_id
             WHERE p.is_published=TRUE AND p.video_redaction_status='ready'
               AND p.video_url=p.video_redaction_source_url
               AND p.video_redacted_url LIKE 'private-object-s3:business-project-redacted/%'
-              AND (p.video_thumbnail_url IS NULL
-                OR p.video_thumbnail_source_url IS DISTINCT FROM p.video_url)
-            ORDER BY p.id LIMIT 1
-        """).fetchone()
-    if not row:
-        return False
-    project_id,source,derivative,owner=row
-    key=derivative[len(PREFIX):]
-    if not key.startswith("business-project-redacted/") or key.count("/")!=1:
-        raise RuntimeError("Invalid backfill playback derivative")
+            ORDER BY (p.video_thumbnail_url IS NULL
+                OR p.video_thumbnail_source_url IS DISTINCT FROM p.video_url) DESC,
+                md5(p.id::text || CURRENT_DATE::text)
+            LIMIT %s
+        """,(THUMBNAIL_CHECK_LIMIT,)).fetchall()
     bucket=os.environ["PRIVATE_OBJECT_STORAGE_BUCKET"]
-    new_key=thumbnail_key({"owner":owner,"id":project_id})
-    with tempfile.TemporaryDirectory(prefix="propulse-thumb-") as folder:
-        mp4=Path(folder)/"playback.mp4"
-        jpeg=Path(folder)/"thumbnail.jpg"
-        client.download_file(bucket,key,str(mp4))
-        seconds=generate_thumbnail(mp4,jpeg)
-        client.upload_file(str(jpeg),bucket,new_key,
-            ExtraArgs={"ContentType":"image/jpeg","CacheControl":"private,no-store"})
-    reference=PREFIX+new_key
-    try:
-        with connection.transaction():
-            updated=connection.execute("""
-                UPDATE business_profile_projects
-                SET video_thumbnail_url=%s,video_thumbnail_source_url=%s,
-                    video_thumbnail_generated_at=now(),video_duration_seconds=%s
-                WHERE id=%s AND video_url=%s AND video_redacted_url=%s
-                  AND is_published=TRUE AND video_redaction_status='ready'
-                  AND video_redaction_source_url=video_url
-                  AND (video_thumbnail_url IS NULL
-                    OR video_thumbnail_source_url IS DISTINCT FROM video_url)
-                RETURNING id
-            """,(reference,source,seconds,project_id,source,derivative)).fetchone()
+    checked=0
+    for project_id,source,derivative,owner,old_thumbnail,old_source in rows:
+        key=derivative[len(PREFIX):]
+        if not re.fullmatch(r"business-project-redacted/"
+                +str(owner)+"-"+str(project_id)+r"-[a-f0-9]{32}\.mp4",key):
+            LOG.warning("Skipped invalid playback reference for project %s",project_id)
+            continue
+        if old_source==source and stored_thumbnail_valid(
+            client,bucket,old_thumbnail,owner,project_id
+        ):
+            checked+=1
+            continue
+        LOG.info("Repairing missing, stale or invalid thumbnail for project %s",project_id)
+        new_key=thumbnail_key({"owner":owner,"id":project_id})
+        with tempfile.TemporaryDirectory(prefix="propulse-thumb-") as folder:
+            mp4=Path(folder)/"playback.mp4"
+            jpeg=Path(folder)/"thumbnail.jpg"
+            client.download_file(bucket,key,str(mp4))
+            seconds=generate_thumbnail(mp4,jpeg)
+            client.upload_file(str(jpeg),bucket,new_key,
+                ExtraArgs={"ContentType":"image/jpeg","CacheControl":"private,no-store"})
+        reference=PREFIX+new_key
+        try:
+            if not stored_thumbnail_valid(client,bucket,reference,owner,project_id):
+                raise RuntimeError("Uploaded thumbnail did not pass storage verification")
+            with connection.transaction():
+                updated=connection.execute("""
+                    UPDATE business_profile_projects
+                    SET video_thumbnail_url=%s,video_thumbnail_source_url=%s,
+                        video_thumbnail_generated_at=now(),video_duration_seconds=%s
+                    WHERE id=%s AND video_url=%s AND video_redacted_url=%s
+                      AND is_published=TRUE AND video_redaction_status='ready'
+                      AND video_redaction_source_url=video_url
+                      AND video_thumbnail_url IS NOT DISTINCT FROM %s
+                      AND video_thumbnail_source_url IS NOT DISTINCT FROM %s
+                    RETURNING id
+                """,(reference,source,seconds,project_id,source,derivative,
+                     old_thumbnail,old_source)).fetchone()
+        except Exception:
+            client.delete_object(Bucket=bucket,Key=new_key)
+            raise
         if not updated:
             client.delete_object(Bucket=bucket,Key=new_key)
-            LOG.info("Thumbnail backfill skipped for changed project %s",project_id)
+            LOG.info("Thumbnail repair skipped for changed project %s",project_id)
         else:
-            LOG.info("Backfilled video thumbnail and duration for completed project %s",project_id)
-    except Exception:
-        client.delete_object(Bucket=bucket,Key=new_key)
-        raise
-    return True
+            LOG.info("Repaired and verified video thumbnail for completed project %s",project_id)
+        return True
+    LOG.info("Verified %s existing project thumbnail objects in private storage",checked)
+    return False
 
 
 def process_one(connection, client, job):
