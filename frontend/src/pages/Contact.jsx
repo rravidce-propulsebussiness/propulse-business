@@ -5,6 +5,7 @@ import DirectProjectEnquiryForm from '../components/DirectProjectEnquiryForm'
 import { publicRequest } from '../utils/auth'
 import { openLeadPopup } from '../utils/leadPopup'
 import { PublicFooter, PublicHeader } from '../components/PublicSiteChrome'
+import { PROPULSE_HEAD_OFFICE_ADDRESS, PROPULSE_HEAD_OFFICE_MAP_URL } from '../constants/contact'
 import './Contact.css'
 
 const EMPTY_CONTACT = {
@@ -12,9 +13,9 @@ const EMPTY_CONTACT = {
   email: 'info@propulsetechnologies.online',
   support_email: 'info@propulsetechnologies.online',
   phone: '+91 9000360812',
-  address: '',
+  address: PROPULSE_HEAD_OFFICE_ADDRESS,
   business_hours: '',
-  maps_url: '',
+  maps_url: PROPULSE_HEAD_OFFICE_MAP_URL,
   social_handles: [],
 }
 
@@ -100,6 +101,8 @@ function PublicContact() {
         if (active) setData({
           ...EMPTY_CONTACT,
           ...(value || {}),
+          address: value?.address || PROPULSE_HEAD_OFFICE_ADDRESS,
+          maps_url: value?.maps_url || PROPULSE_HEAD_OFFICE_MAP_URL,
           social_handles: Array.isArray(value?.social_handles) ? value.social_handles : [],
         })
       })
@@ -149,7 +152,7 @@ function PublicContact() {
           {hasOffice && <div className="contact-office">
             <span className="contact-method-icon"><ContactIcon type={data.address ? 'pin' : 'clock'}/></span>
             <div>
-              <h2>{data.address ? 'Office' : 'Business hours'}</h2>
+              <h2>{data.address ? 'Head office' : 'Business hours'}</h2>
               {data.address && <p>{data.address}</p>}
               {data.business_hours && <p className="contact-hours">{data.business_hours}</p>}
               {mapsUrl && <a href={mapsUrl} target="_blank" rel="noopener noreferrer">Get directions <span aria-hidden="true">↗</span></a>}
@@ -176,6 +179,6 @@ function PublicContact() {
       </section>
     </div>
 
-    <PublicFooter phone={phone} email={email} address={data.address || 'Hyderabad, India'}/>
+    <PublicFooter phone={phone} email={email} address={data.address || PROPULSE_HEAD_OFFICE_ADDRESS}/>
   </main>
 }

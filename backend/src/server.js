@@ -197,7 +197,7 @@ app.use('/api',(req,res,next)=>{
   if(degradedGet&&req.path==='/contact'){
     const requestedAudience=String(req.query?.audience||'website').trim().toLowerCase();
     const audience=['website','users','professionals','lead_partners','common'].includes(requestedAudience)?requestedAudience:'website';
-    return res.json({audience,company_name:'',email:'',phone:'',whatsapp:'',address:'',business_hours:'',support_email:'',careers_email:'',maps_url:'',website_url:'/',social_handles:[],updated_at:null,degraded:true});
+    return res.json({audience,company_name:'',email:'',phone:'',whatsapp:'',address:'Plot No. 56, Hn. 1-101/8, Srinivasa Nilayam, Harsha Chambers, beside BIG C Lane, Sai Nagar, Madhapur, Hyderabad - 500081',business_hours:'',support_email:'',careers_email:'',maps_url:'https://www.google.com/maps/search/?api=1&query=Plot+No.+56%2C+Hn.+1-101%2F8%2C+Srinivasa+Nilayam%2C+Harsha+Chambers%2C+beside+BIG+C+Lane%2C+Sai+Nagar%2C+Madhapur%2C+Hyderabad+500081',website_url:'/',social_handles:[],updated_at:null,degraded:true});
   }
   if(degradedGet&&req.path==='/cities')return res.json({data:[],pagination:{page:1,pageSize:0,total:0,totalPages:0,hasNextPage:false,hasPreviousPage:false},degraded:true});
   if(degradedGet&&req.path==='/homepage-media')return res.json({hero_image_url:'',category_images:{},updated_at:null,degraded:true});

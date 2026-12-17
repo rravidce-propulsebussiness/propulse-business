@@ -4,6 +4,7 @@ import { apiRequest } from '../utils/api';
 import { clearSession, getUser } from '../utils/auth';
 import LeadPartnerSidebar from '../components/LeadPartnerSidebar';
 import UserHeader from '../components/UserHeader';
+import { PROPULSE_HEAD_OFFICE_ADDRESS, PROPULSE_HEAD_OFFICE_MAP_URL } from '../constants/contact';
 import './PortalContact.css';
 
 const audienceCopy={
@@ -11,13 +12,13 @@ const audienceCopy={
   professionals:{label:'Professional',title:'Professional Support',sub:'Connect with ProPulse for leads, business account support, wallet, memberships, verification and marketplace assistance.'},
   users:{label:'Customer',title:'Customer Support',sub:'Connect with ProPulse for homeowner account and project support.'}
 };
-const empty={company_name:'',email:'info@propulsetechnologies.online',phone:'+91 9000360812',address:'',business_hours:'',support_email:'info@propulsetechnologies.online',careers_email:'info@propulsetechnologies.online',maps_url:'',social_handles:[]};
+const empty={company_name:'',email:'info@propulsetechnologies.online',phone:'+91 9000360812',address:PROPULSE_HEAD_OFFICE_ADDRESS,business_hours:'',support_email:'info@propulsetechnologies.online',careers_email:'info@propulsetechnologies.online',maps_url:PROPULSE_HEAD_OFFICE_MAP_URL,social_handles:[]};
 
 export default function PortalContact({audience='lead_partners'}){
   const copy=audienceCopy[audience]||audienceCopy.lead_partners;
   const [data,setData]=useState(empty),[loading,setLoading]=useState(true),[error,setError]=useState('');
   const user=getUser(), navigate=useNavigate();
-  useEffect(()=>{let active=true;queueMicrotask(()=>{if(!active)return;setLoading(true);setError('');apiRequest('/contact?audience='+encodeURIComponent(audience),{},false).then(v=>active&&setData({...empty,...v})).catch(e=>active&&setError(e.message||'Unable to load contact details')).finally(()=>active&&setLoading(false))});return()=>{active=false}},[audience]);
+  useEffect(()=>{let active=true;queueMicrotask(()=>{if(!active)return;setLoading(true);setError('');apiRequest('/contact?audience='+encodeURIComponent(audience),{},false).then(v=>active&&setData({...empty,...v,address:v?.address||PROPULSE_HEAD_OFFICE_ADDRESS,maps_url:v?.maps_url||PROPULSE_HEAD_OFFICE_MAP_URL})).catch(e=>active&&setError(e.message||'Unable to load contact details')).finally(()=>active&&setLoading(false))});return()=>{active=false}},[audience]);
   const socials=useMemo(()=>Array.isArray(data.social_handles)?data.social_handles.filter(s=>s.enabled&&s.url):[],[data]);
   function signOut(){clearSession();localStorage.removeItem('propulse_session_mode');navigate('/login',{replace:true})}
   return <div className="portal-contact-shell">
@@ -39,7 +40,7 @@ function PortalContactContent({copy,data,socials,loading,error,partner=false}){
             <div className="portal-contact-info"><span>◷</span><div><small>Business hours</small><strong>{loading?'Loading…':data.business_hours||'—'}</strong></div></div>
           </div>
         </article>
-        <article className="portal-contact-card"><div className="portal-contact-card-head"><div><span className="portal-contact-kicker">LOCATION</span><h2>Office location</h2></div>{data.maps_url&&<a className="portal-contact-outline" href={data.maps_url} target="_blank" rel="noreferrer">Open in Maps ↗</a>}</div>
+        <article className="portal-contact-card"><div className="portal-contact-card-head"><div><span className="portal-contact-kicker">LOCATION</span><h2>Head office</h2></div>{data.maps_url&&<a className="portal-contact-outline" href={data.maps_url} target="_blank" rel="noreferrer">Open in Maps ↗</a>}</div>
           <div className="portal-contact-map"><div className="portal-contact-map-lines"></div><div className="portal-contact-map-pin">●</div><div className="portal-contact-map-label"><strong>{data.company_name||'ProPulse Business'}</strong><span>{data.address||'—'}</span></div></div>
           <div className="portal-contact-address"><span>⌖</span><div><small>Address</small><strong>{loading?'Loading…':data.address||'—'}</strong></div></div>
         </article>

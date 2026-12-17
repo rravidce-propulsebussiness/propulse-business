@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
+import { PROPULSE_HEAD_OFFICE_ADDRESS } from '../constants/contact'
 import './PublicSiteChrome.css'
 import './PublicSiteChromeFix.css'
 
@@ -87,7 +88,7 @@ export function PublicHeader() {
   </>
 }
 
-export function PublicFooter({ phone = '', email = '', address = 'Hyderabad, India', description = 'ProPulse directly delivers construction and interiors, operates a professional lead marketplace and provides websites, apps, digital marketing, social media and CRM services.' }) {
+export function PublicFooter({ phone = '', email = '', address = PROPULSE_HEAD_OFFICE_ADDRESS, description = 'ProPulse directly delivers construction and interiors, operates a professional lead marketplace and provides websites, apps, digital marketing, social media and CRM services.' }) {
   const displayPhone = phone || '+91 9000360812'
   const displayEmail = email || 'info@propulsetechnologies.online'
   const phoneHref = 'tel:' + String(displayPhone).replace(/[^+\d]/g, '')
@@ -97,7 +98,7 @@ export function PublicFooter({ phone = '', email = '', address = 'Hyderabad, Ind
       <div><b>Homeowners</b><Link to="/">Home</Link><Link to="/experts">Find Professionals</Link></div>
       <div><b>Services</b><Link to="/contact">Direct ProPulse Projects</Link><Link to="/technology">Technology</Link><Link to="/hyderabad/construction">Home Construction</Link><Link to="/hyderabad/interior-designers">Interior Design</Link><Link to="/quote#property">Real Estate</Link><Link to="/offers">Festive Offers</Link><Link to="/hyderabad/construction-cost">Construction Cost Guide</Link></div>
       <div><b>Support</b><Link to="/how-it-works">How It Works</Link><Link to="/about">About</Link><Link to="/faq">FAQ</Link><Link to="/blog">Blog</Link><Link to="/contact">Contact</Link></div>
-      <div><b>Contact</b><a href={phoneHref}>{displayPhone}</a><a href={'mailto:' + displayEmail}>{displayEmail}</a><span><PinIcon/>{address}</span></div>
+      <div><b>Head office</b><a href={phoneHref}>{displayPhone}</a><a href={'mailto:' + displayEmail}>{displayEmail}</a><span><PinIcon/>{address}</span></div>
     </div>
     <div className="public-site-footer__bottom"><span>© {new Date().getFullYear()} ProPulse</span><Link to="/professionals">Professional portal</Link></div>
   </footer>

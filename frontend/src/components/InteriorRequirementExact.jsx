@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { PROPULSE_HEAD_OFFICE_ADDRESS } from '../constants/contact'
 import { isEmptyAnswer } from './customerFlowQuestionUtils'
 import QuoteLocationFields from './QuoteLocationFields'
 import { INTERIOR_PACKAGES } from '../data/interiorPackageCatalog'
@@ -448,6 +449,6 @@ export default function InteriorRequirementExact(props) {
       </div>
     </form>
 
-    {!embedded && <footer className="irx-footer"><div className="irx-footer-brand"><img src="/brand/propulse-logo.svg" alt="ProPulse"/><p>Your trusted starting point for construction, interiors and real estate requirements.</p><div className="irx-social">f&nbsp;&nbsp;◎&nbsp;&nbsp;▶&nbsp;&nbsp;in</div></div><div><b>Quick Links</b><Link to="/">Home</Link><Link to="/quote#construction">Construction</Link><Link to="/quote#interiors">Interiors</Link><Link to="/packages">Packages</Link><Link to="/quote#property">Real Estate</Link><Link to="/projects">Projects</Link></div><div><b>Our Services</b><Link to="/quote#construction">Home Construction</Link><Link to="/quote#interiors">Interior Design</Link><Link to="/quote#property">Real Estate</Link><Link to="/packages#interior">Interior Packages</Link><Link to="/quote#interiors">Free Consultation</Link></div><div><b>Support</b><Link to="/faq">FAQ</Link><Link to="/contact">Contact Us</Link></div><div><b>Contact Info</b>{phone&&<span><Icon name="phone" size={14}/>{phone}</span>}{email&&<span>{email}</span>}<span><Icon name="pin" size={14}/>Hyderabad, India</span></div></footer>}
+    {!embedded && <footer className="irx-footer"><div className="irx-footer-brand"><img src="/brand/propulse-logo.svg" alt="ProPulse"/><p>Your trusted starting point for construction, interiors and real estate requirements.</p><div className="irx-social">f&nbsp;&nbsp;◎&nbsp;&nbsp;▶&nbsp;&nbsp;in</div></div><div><b>Quick Links</b><Link to="/">Home</Link><Link to="/quote#construction">Construction</Link><Link to="/quote#interiors">Interiors</Link><Link to="/packages">Packages</Link><Link to="/quote#property">Real Estate</Link><Link to="/projects">Projects</Link></div><div><b>Our Services</b><Link to="/quote#construction">Home Construction</Link><Link to="/quote#interiors">Interior Design</Link><Link to="/quote#property">Real Estate</Link><Link to="/packages#interior">Interior Packages</Link><Link to="/quote#interiors">Free Consultation</Link></div><div><b>Support</b><Link to="/faq">FAQ</Link><Link to="/contact">Contact Us</Link></div><div><b>Head office</b>{phone&&<span><Icon name="phone" size={14}/>{phone}</span>}{email&&<span>{email}</span>}<span><Icon name="pin" size={14}/>{PROPULSE_HEAD_OFFICE_ADDRESS}</span></div></footer>}
   </main>
 }
