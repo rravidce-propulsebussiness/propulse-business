@@ -1,0 +1,1 @@
+function e(e){let t=Number(e||0),n=function(e){return Math.round(Number(e||0)*100)%100!=0}(t)?2:0;return`₹${t.toLocaleString(`en-IN`,{minimumFractionDigits:n,maximumFractionDigits:n})}`}export{e as t};
