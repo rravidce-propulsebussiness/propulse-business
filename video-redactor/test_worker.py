@@ -186,12 +186,67 @@ class ThumbnailRecoveryTests(unittest.TestCase):
         self.client.download_file.assert_called_once()
         self.client.upload_file.assert_called_once()
         self.client.delete_object.assert_not_called()
+        select_sql, select_params = connection.execute.call_args_list[0].args
+        self.assertIn("video_redacted_url LIKE %s",select_sql)
+        self.assertEqual(select_params,(worker.PREFIX+"business-project-redacted/%",
+                                        worker.THUMBNAIL_CHECK_LIMIT))
         sql, params = connection.execute.call_args.args
         self.assertIn("video_thumbnail_url IS NOT DISTINCT FROM %s",sql)
         self.assertIn("video_thumbnail_source_url IS NOT DISTINCT FROM %s",sql)
         self.assertNotIn("video_reward_status",sql)
         self.assertEqual(params[-2:],(self.ref,source))
         self.assertNotEqual(params[0],self.ref)
+
+
+@unittest.skipUnless(os.getenv("THUMBNAIL_TEST_DATABASE_URL"),
+                     "Requires isolated PostgreSQL test database")
+class ThumbnailPostgresIntegrationTests(unittest.TestCase):
+    def test_recovery_executes_parameterized_queries_against_postgres(self):
+        source = worker.PREFIX + "business-projects/source.mp4"
+        derivative = worker.PREFIX + "business-project-redacted/7-3-" + "b"*32 + ".mp4"
+        old = worker.PREFIX + "business-project-thumbnails/7-3-" + "a"*32 + ".jpg"
+        client = mock.Mock()
+        # Temp tables shadow the real table names only on this isolated connection.
+        with worker.psycopg.connect(os.environ["THUMBNAIL_TEST_DATABASE_URL"],
+                                    autocommit=True) as connection:
+            connection.execute("""
+                CREATE TEMP TABLE business_profiles (id integer PRIMARY KEY, user_id integer)
+            """)
+            connection.execute("""
+                CREATE TEMP TABLE business_profile_projects (
+                    id integer PRIMARY KEY, business_profile_id integer,
+                    video_url text, video_redacted_url text, is_published boolean,
+                    video_redaction_status text, video_redaction_source_url text,
+                    video_thumbnail_url text, video_thumbnail_source_url text,
+                    video_thumbnail_generated_at timestamptz, video_duration_seconds numeric,
+                    video_reward_status text
+                )
+            """)
+            connection.execute("INSERT INTO business_profiles VALUES (1,7)")
+            connection.execute("""
+                INSERT INTO business_profile_projects
+                (id,business_profile_id,video_url,video_redacted_url,is_published,
+                 video_redaction_status,video_redaction_source_url,video_thumbnail_url,
+                 video_thumbnail_source_url,video_reward_status)
+                VALUES (3,1,%s,%s,TRUE,'ready',%s,%s,%s,'approved'),
+                       (4,1,%s,%s,FALSE,'ready',%s,%s,%s,'approved')
+            """,(source,derivative,source,old,source,
+                 source,derivative,source,old,source))
+            with mock.patch.dict(os.environ, {"PRIVATE_OBJECT_STORAGE_BUCKET":"test-bucket"}), \
+                 mock.patch.object(worker, "stored_thumbnail_valid", side_effect=[False,True]), \
+                 mock.patch.object(worker, "generate_thumbnail", return_value=43.0):
+                self.assertTrue(worker.backfill_existing_thumbnail(connection,client))
+            rows=connection.execute("""
+                SELECT id,video_thumbnail_url,video_redacted_url,video_reward_status,
+                       video_duration_seconds
+                FROM business_profile_projects ORDER BY id
+            """).fetchall()
+            self.assertNotEqual(rows[0][1],old)
+            self.assertTrue(rows[0][1].startswith(worker.PREFIX+"business-project-thumbnails/7-3-"))
+            self.assertEqual(rows[0][2:4],(derivative,"approved"))
+            self.assertEqual(float(rows[0][4]),43.0)
+            self.assertEqual(rows[1][1],old)
+            client.upload_file.assert_called_once()
 
 
 if __name__ == "__main__":
