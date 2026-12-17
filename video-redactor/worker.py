@@ -261,12 +261,12 @@ def backfill_existing_thumbnail(connection, client):
             JOIN business_profiles bp ON bp.id=p.business_profile_id
             WHERE p.is_published=TRUE AND p.video_redaction_status='ready'
               AND p.video_url=p.video_redaction_source_url
-              AND p.video_redacted_url LIKE 'private-object-s3:business-project-redacted/%'
+              AND p.video_redacted_url LIKE %s
             ORDER BY (p.video_thumbnail_url IS NULL
                 OR p.video_thumbnail_source_url IS DISTINCT FROM p.video_url) DESC,
                 md5(p.id::text || CURRENT_DATE::text)
             LIMIT %s
-        """,(THUMBNAIL_CHECK_LIMIT,)).fetchall()
+        """,(PREFIX+"business-project-redacted/%",THUMBNAIL_CHECK_LIMIT)).fetchall()
     bucket=os.environ["PRIVATE_OBJECT_STORAGE_BUCKET"]
     checked=0
     for project_id,source,derivative,owner,old_thumbnail,old_source in rows:
