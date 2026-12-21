@@ -37,8 +37,8 @@
    if(!response.ok)throw new Error('Unavailable');
    const config=await response.json();
    if(!/^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/.test(config.clientId||'')||!window.google?.accounts?.id)throw new Error('Unavailable');
-   google.accounts.id.initialize({client_id:config.clientId,callback:handle,nonce:state,auto_select:false,ux_mode:'popup'});
-   google.accounts.id.renderButton($('googleButton'),{theme:'outline',size:'large',width:280,text:'continue_with'});
+   window.google.accounts.id.initialize({client_id:config.clientId,callback:handle,nonce:state,auto_select:false,ux_mode:'popup'});
+   window.google.accounts.id.renderButton($('googleButton'),{theme:'outline',size:'large',width:280,text:'continue_with'});
    status.textContent='Sign in with Google to continue.';
   }catch{status.textContent='Google sign-in is temporarily unavailable. Return to the app and try again.'}
  });
