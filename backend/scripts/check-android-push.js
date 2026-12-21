@@ -15,6 +15,12 @@ const s=scope.module.exports;
  assert.equal(await s.register({role:'admin'},{}),false);
  assert.equal(await s.register({id:2,role:'business',auth_version:1},{userId:'2',deviceId:row.device_id,token:row.fcm_token,packageName:'online.propulsetechnologies.professionals'}),true);
  assert.equal(queries[0][1][1],2);
+ // PostgreSQL returns Date objects. Keep their milliseconds across successive scans.
+ const second=Math.floor(stamp/1000)*1000-1000;
+ const arrival={status:'available',created_at:new Date(second+750)};
+ assert.equal(s.eligible(arrival,second+100,stamp),true);
+ assert.equal(s.eligible(arrival,second+750,stamp),false);
+ assert.equal(s.eligible(arrival,second+100,second+700),false);
  assert.equal(s.eligible({status:'available',created_at:new Date(stamp-1000).toISOString()},stamp-60000,stamp),true);
  assert.equal(s.eligible({status:'available',created_at:new Date(stamp-1000).toISOString(),customer_name:'NOT FOR SALE'},stamp-60000,stamp),false);
  assert.equal(s.eligible({status:'available',created_at:new Date(stamp-1000).toISOString(),is_exclusive:true,exclusive_can_buy:false},stamp-60000,stamp),false);

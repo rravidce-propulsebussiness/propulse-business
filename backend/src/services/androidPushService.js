@@ -27,7 +27,7 @@ async function register(user,body){
  return true;
 }
 function eligible(lead,cursor,now){
- const t=Date.parse(lead?.created_at||'');
+ const t=new Date(lead?.created_at||'').getTime();
  return Number.isFinite(t)&&t>cursor&&t>now-24*60*60*1000&&t<=now&&Number(lead.buyer_slots_remaining??1)>0&&lead.status==='available'&&!lead.is_purchased&&!(lead.is_exclusive&&!lead.exclusive_can_buy)&&!TEST.test([lead.customer_name,lead.requirement,lead.title,lead.custom_fields?.['Meta Form']].join(' '));
 }
 function config(user){
