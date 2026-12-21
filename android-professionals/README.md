@@ -1,6 +1,8 @@
-# ProPulse Professionals Android 6.1 — Firebase integration draft
+# ProPulse Professionals Android 6.2 — Firebase integration draft
 
-Professional-only Android lead marketplace using the existing production ProPulse API, existing marketplace accounts, and manual UPI/bank transfer/wallet payments. The package remains `online.propulsetechnologies.professionals`; sign releases with the same dedicated release key. No signing key, password, server credentials, or Firebase API config belong in this repository.
+The Android app opens the production mobile website at /login. Email and Google use the same website session, onboarding and permissions. Administrators enter /admin, lead partners enter /lead-partner, and professionals enter /leads. Android lead notifications remain professional-only. An internet connection and an up-to-date Android System WebView are required.
+
+The app packages only src/main/nativeAssets. AndroidX WebKit installs the Google account picker adapter before website scripts run. Only the main frame at https://propulsetechnologies.online can call the native listener. Keep the website GoogleButton interface and role redirects covered when changing the frontend. Sign updates with the original application key.
 
 ## Google sign-in
 
@@ -20,7 +22,4 @@ Build the connected variant with JDK 17, Gradle 8.9, Android SDK and Build Tools
 
 ## Tests
 
-- Run `python tests/release_e2e.py` and `python tests/auth_e2e.py` with Playwright and optionally CHROME_PATH. Google and Android controls are simulated. The checks do not create live transactions.
-- Compile ArrivalHistory.java and tests/ArrivalHistoryTest.java together and run online.propulsetechnologies.professionals.ArrivalHistoryTest with Java assertions enabled.
-- Run `node backend/scripts/check-android-push.js` and `node backend/scripts/check-android-scheduler.js` from the repo root. Database and FCM responses are simulated.
-- Live Firebase delivery, native Google sign-in, company proof and a controlled manual approval require a deployed backend and handset verification. No automatic deployment is included.
+Run CHROME_PATH=/path/to/chromium python tests/roles.py with Playwright and curl. It loads public website scripts and simulates authentication responses for six sign-in paths. The earlier release_e2e.py and auth_e2e.py cover historical packaged assets only. Verify real devices separately, including Google sign-in, back navigation, permission boundaries, proof selection and notification handling.

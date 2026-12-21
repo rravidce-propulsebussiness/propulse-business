@@ -28,13 +28,15 @@ import android.widget.Toast;
 import java.io.*;
 import java.util.*;
 
-/** Packaged professional UI. All authenticated data and payment verification stay on the HTTPS server. */
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+import androidx.webkit.JavaScriptReplyProxy;
+
 public final class MainActivity extends Activity {
     private static final String HOST = "propulsetechnologies.online";
-    private static final String PREFIX = "/__propulse_android__/";
-    private static final String BASE = "https://" + HOST + PREFIX;
+    private static final String BASE = "https://" + HOST;
+    private JavaScriptReplyProxy reply;
     private static final int PROOF_REQUEST = 501;
-    private static final Set<String> ASSETS = new HashSet<>(Arrays.asList("index.html","app.js","styles.css"));
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
     private boolean shuttingDown;
@@ -49,7 +51,7 @@ public final class MainActivity extends Activity {
         return "https".equals(u.getScheme()) && u.getUserInfo()==null && (u.getPort()==-1 || u.getPort()==443);
     }
     private static boolean appOrigin(Uri u) { return trustedHttps(u) && HOST.equals(u.getHost()); }
-    private static boolean appPage(Uri u) { return appOrigin(u) && (PREFIX+"index.html").equals(u.getEncodedPath()); }
+    private static boolean appPage(Uri u) { return appOrigin(u) && u.getPath()!=null && !u.getPath().startsWith("/api/") && !u.getPath().startsWith("/uploads/"); }
     private static boolean supportedUpi(Uri u) {
         if (!"upi".equals(u.getScheme()) || !"pay".equals(u.getHost()) || u.getFragment()!=null || u.getUserInfo()!=null) return false;
         try {
@@ -82,8 +84,6 @@ public final class MainActivity extends Activity {
         web.setBackgroundColor(0xfff4f6f8);
         WebView.setWebContentsDebuggingEnabled(false);
         WebSettings s=web.getSettings();
-        // Required by the bundled UI. Only packaged scripts run. Frames, file access,
-        // third-party cookies and off-origin network requests are blocked below.
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);
@@ -97,9 +97,32 @@ public final class MainActivity extends Activity {
         s.setGeolocationEnabled(false);
         s.setSafeBrowsingEnabled(true);
         CookieManager.getInstance().setAcceptCookie(true);
-        // Manual-only release: no third-party script, frames or cookies.
         CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
-        web.addJavascriptInterface(new NativeBridge(), "ProPulseNative");
+        if(!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
+           !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)){
+            new AlertDialog.Builder(this).setMessage("Update Android System WebView or Chrome to use ProPulse.")
+                .setPositiveButton("OK",(d,w)->finish()).setCancelable(false).show();
+            return;
+        }
+        Set<String> origins=Collections.singleton(BASE);
+        WebViewCompat.addWebMessageListener(web,"ProPulseAndroid",origins,(v,message,origin,main,proxy)->{
+            if(!main || !appOrigin(origin) || !onAppPage())return;
+            try {
+                JSONObject data=new JSONObject(message.getData());
+                if("google".equals(data.getString("action"))){
+                    reply=proxy;
+                    startPicker(data.getString("state"),data.getString("clientId"));
+                }else if("owner".equals(data.getString("action"))){
+                    updateOwner(data.getString("id"));
+                }
+            }catch(Exception ignored){}
+        });
+        try(BufferedReader reader=new BufferedReader(new InputStreamReader(getAssets().open("native.js"),"UTF-8"))){
+            StringBuilder script=new StringBuilder();
+            String line;
+            while((line=reader.readLine())!=null)script.append(line).append((char)10);
+            WebViewCompat.addDocumentStartJavaScript(web,script.toString(),origins);
+        }catch(IOException failure){finish();return;}
         web.setWebChromeClient(new WebChromeClient() {
             @Override public void onPermissionRequest(PermissionRequest req) { req.deny(); }
             @Override public boolean onShowFileChooser(WebView view,ValueCallback<Uri[]> callback,FileChooserParams parameters) {
@@ -117,26 +140,14 @@ public final class MainActivity extends Activity {
             }
         });
         web.setWebViewClient(new WebViewClient() {
-            @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest req) {
-                Uri u=req.getUrl();
-                if("data".equals(u.getScheme())&&!req.isForMainFrame()&&(u.toString().startsWith("data:image/png;base64,")||u.toString().startsWith("data:image/jpeg;base64,")||u.toString().startsWith("data:image/webp;base64,")))return null;
-                if(!appOrigin(u)||u.getEncodedPath()==null)return response(403,"Blocked");
-                if(!u.getEncodedPath().startsWith(PREFIX)){
-                    // Only same-origin API traffic is allowed inside the app.
-                    if(u.getEncodedPath().startsWith("/api/")&&!req.isForMainFrame())return null;
-                    return response(403,"Blocked");
-                }
-                String f=u.getEncodedPath().substring(PREFIX.length());
-                if(!ASSETS.contains(f)||!"GET".equals(req.getMethod()))return response(404,"Not Found");
-                try{
-                    String mime=f.endsWith(".html")?"text/html":f.endsWith(".js")?"application/javascript":"text/css";
-                    Map<String,String> headers=new HashMap<>();
-                    headers.put("Cache-Control","no-store");
-                    headers.put("X-Content-Type-Options","nosniff");
-                    headers.put("Referrer-Policy","strict-origin-when-cross-origin");
-                    if(f.endsWith(".html"))headers.put("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-src 'none'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'");
-                    return new WebResourceResponse(mime,"UTF-8",200,"OK",headers,getAssets().open(f));
-                }catch(IOException ex){return response(500,"Error");}
+            @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap icon){
+                pageLoaded=false;
+                reply=null;
+                if(picker!=null)picker.cancel();
+            }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest req){
+                if(req.isForMainFrame()&&!appPage(req.getUrl()))return response(403,"Blocked");
+                return null;
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest req) {
                 Uri u=req.getUrl();
@@ -166,7 +177,7 @@ public final class MainActivity extends Activity {
             }
         });
         setContentView(web);
-        web.loadUrl(BASE+"index.html");
+        if(resetToken!=null || openLeads)navigateAction();else web.loadUrl(BASE+"/login");
     }
     private boolean onAppPage(){return web!=null&&web.getUrl()!=null&&appPage(Uri.parse(web.getUrl()));}
     private void readAction(Intent intent){
@@ -176,30 +187,30 @@ public final class MainActivity extends Activity {
         }
         if("online.propulsetechnologies.professionals.OPEN_LEADS".equals(intent.getAction()))openLeads=true;
     }
-    private void deliverAction(){if(!pageLoaded||!onAppPage())return;
-        if(resetToken!=null){String token=resetToken;resetToken=null;web.evaluateJavascript("window.openPasswordReset&&window.openPasswordReset("+JSONObject.quote(token)+")",null);}
-        if(openLeads){openLeads=false;web.evaluateJavascript("window.openLeadAlerts&&window.openLeadAlerts()",null);}
+    private void deliverAction(){if(pageLoaded&&onAppPage())navigateAction();}
+    private void navigateAction(){
+        if(resetToken!=null){
+            String token=resetToken;resetToken=null;
+            web.loadUrl(BASE+"/reset-password#token="+token);
+        }else if(openLeads){openLeads=false;web.loadUrl(BASE+"/notifications");}
     }
-    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);readAction(intent);deliverAction();}
-    private final class NativeBridge {
-        @JavascriptInterface public void setSession(final String id){runOnUiThread(new Runnable(){public void run(){if(onAppPage())DeviceAlerts.setOwner(MainActivity.this,id);}});}
-        @JavascriptInterface public void clearSession(){runOnUiThread(new Runnable(){public void run(){if(onAppPage())DeviceAlerts.clear(MainActivity.this);}});}
-        @JavascriptInterface public String deliveryStatus(){
-            return getSharedPreferences("pp-fcm-v1",MODE_PRIVATE).getString("status","periodic");
-        }
-        @JavascriptInterface public String alertDeviceId(){
-            return DeviceAlerts.isEnabled(MainActivity.this)?getSharedPreferences("pp-fcm-v1",MODE_PRIVATE).getString("install",""):"";
-        }
-        @JavascriptInterface public String alertStatus(){return DeviceAlerts.isEnabled(MainActivity.this)?"enabled":DeviceAlerts.isRequested(MainActivity.this)?"permission_required":"disabled";}
-        @JavascriptInterface public void setAlerts(final boolean enabled){runOnUiThread(new Runnable(){public void run(){if(!onAppPage())return;DeviceAlerts.enable(MainActivity.this,enabled);if(enabled&&!DeviceAlerts.permitted(MainActivity.this)){
-            if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},ALERT_PERMISSION);
-            else launch(new Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName())
-                    .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,DeviceAlerts.CHANNEL));
-        }reportAlertStatus();}});}
-        @JavascriptInterface public void pickGoogleAccount(String state,String clientId){
-            runOnUiThread(() -> startPicker(state,clientId));
-        }
+    private void updateOwner(String id){
+        if(id.isEmpty()){if(!DeviceAlerts.owner(this).isEmpty())DeviceAlerts.clear(this);return;}
+        if(!id.matches("[1-9][0-9]{0,9}"))return;
+        DeviceAlerts.setOwner(this,id);
+        String key="asked-"+id;
+        android.content.SharedPreferences prefs=getSharedPreferences("lead-alerts",MODE_PRIVATE);
+        if(DeviceAlerts.isRequested(this)||prefs.getBoolean(key,false))return;
+        prefs.edit().putBoolean(key,true).apply();
+        new AlertDialog.Builder(this).setTitle("New lead notifications")
+            .setMessage("Receive alerts for matching services and locations on this phone?")
+            .setNegativeButton("Not now",null)
+            .setPositiveButton("Enable",(d,w)->{
+                if(!id.equals(DeviceAlerts.owner(this)))return;
+                DeviceAlerts.enable(this,true);
+                if(android.os.Build.VERSION.SDK_INT>=33&&!DeviceAlerts.permitted(this))
+                    requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},ALERT_PERMISSION);
+            }).show();
     }
 
     private CancellationSignal picker;
@@ -234,12 +245,11 @@ public final class MainActivity extends Activity {
     private void finishPicker(CancellationSignal signal,String state,String token,String error){
         if(signal!=picker || signal.isCanceled() || !onAppPage())return;
         picker=null;
-        web.evaluateJavascript("window.onNativeGoogle("+JSONObject.quote(state)+","+
-                JSONObject.quote(token)+","+JSONObject.quote(error)+")",null);
+        if(reply!=null)reply.postMessage("{\"state\":"+JSONObject.quote(state)+",\"token\":"+
+            JSONObject.quote(token)+",\"error\":"+JSONObject.quote(error)+"}");
     }
-    private void reportAlertStatus(){if(onAppPage())web.evaluateJavascript("window.onAlertStatus&&window.onAlertStatus("+JSONObject.quote(DeviceAlerts.isEnabled(this)?"enabled":DeviceAlerts.isRequested(this)?"permission_required":"disabled")+")",null);}
-    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==ALERT_PERMISSION){if(DeviceAlerts.permitted(this))DeviceAlerts.enable(this,true);reportAlertStatus();}}
-    @Override protected void onResume(){super.onResume();pollHandler.removeCallbacks(pollTask);pollHandler.post(pollTask);if(DeviceAlerts.isEnabled(this)&&!DeviceAlerts.owner(this).isEmpty())DeviceAlerts.setOwner(this,DeviceAlerts.owner(this));reportAlertStatus();}
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==ALERT_PERMISSION){if(!DeviceAlerts.owner(this).isEmpty())DeviceAlerts.enable(this,DeviceAlerts.permitted(this));}}
+    @Override protected void onResume(){super.onResume();pollHandler.removeCallbacks(pollTask);pollHandler.post(pollTask);if(DeviceAlerts.isEnabled(this)&&!DeviceAlerts.owner(this).isEmpty())DeviceAlerts.setOwner(this,DeviceAlerts.owner(this));}
     private static WebResourceResponse response(int status,String reason){
         return new WebResourceResponse("text/plain","UTF-8",status,reason,Collections.<String,String>emptyMap(),new ByteArrayInputStream(new byte[0]));
     }
@@ -271,3 +281,4 @@ public final class MainActivity extends Activity {
     }
     @Override public void onDestroy(){if(picker!=null)picker.cancel();pollHandler.removeCallbacks(pollTask);shuttingDown=true;if(fileCallback!=null){fileCallback.onReceiveValue(null);fileCallback=null;}if(web!=null){web.destroy();web=null;}super.onDestroy();}
 }
+
