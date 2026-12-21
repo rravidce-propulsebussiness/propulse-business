@@ -66,6 +66,30 @@ public final class FirebasePush extends FirebaseMessagingService {
             return new JSONObject(buf.toString("UTF-8"));
         }finally{con.disconnect();}
     }
+    private static void notice(Context c,String message){
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(()->
+            android.widget.Toast.makeText(c,message,android.widget.Toast.LENGTH_LONG).show());
+    }
+    public static void testRegistration(Context c){
+        String owner=DeviceAlerts.owner(c);
+        if(!current(c,owner))return;
+        notice(c,"Connecting this phone to Firebase…");
+        queue(c,true);
+        EXEC.execute(()->{
+            if(!current(c,owner))return;
+            SharedPreferences p=prefs(c);
+            String install=p.getString("install","");
+            if(install.isEmpty()||!owner.equals(p.getString("registeredOwner",""))){
+                notice(c,"Registration failed: "+p.getString("status","unavailable"));
+                return;
+            }
+            try{
+                JSONObject result=call("/test",cookie(),new JSONObject().put("deviceId",install));
+                if(!result.optBoolean("accepted"))throw new IOException();
+                notice(c,"Firebase accepted the test. Check notifications.");
+            }catch(Exception unavailable){notice(c,"Test request failed. Check the connection and try again.");}
+        });
+    }
     public static void sync(Context c){queue(c,false);}
     private static synchronized void queue(Context c,boolean force){
         String owner=DeviceAlerts.owner(c);if(!current(c,owner))return;

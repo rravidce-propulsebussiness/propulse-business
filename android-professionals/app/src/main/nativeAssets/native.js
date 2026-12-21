@@ -2,6 +2,25 @@
   if (window !== top || !window.ProPulseAndroid) return;
   const bridge = window.ProPulseAndroid;
   const send = data => bridge.postMessage(JSON.stringify(data));
+  // Signal first render independently of slow images or third-party scripts.
+  let rendered = false, blankSince = Date.now(), warned = false;
+  function checkPage() {
+    const root = document.getElementById('root');
+    const visible = root && !root.querySelector('[data-seo-static-fallback]') && (root.innerText.trim() || root.querySelector('input,button,canvas,video'));
+    if (visible && !rendered) {
+      rendered = true;
+      warned = false;
+      send({action:'ready'});
+    } else if (!visible && rendered) {
+      rendered = false;
+      blankSince = Date.now();
+    } else if (!visible && !warned && Date.now() - blankSince > 14000) {
+      warned = true;
+      send({action:'blank'});
+    }
+  }
+  document.addEventListener('DOMContentLoaded',checkPage);
+  setInterval(checkPage,1000);
   let auth, pending;
   function finish(message) {
     if (!pending) return;

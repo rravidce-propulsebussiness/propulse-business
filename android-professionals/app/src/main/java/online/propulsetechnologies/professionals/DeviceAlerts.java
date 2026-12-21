@@ -61,6 +61,10 @@ public final class DeviceAlerts extends JobService {
         if(enabled){channels(c);if(isEnabled(c)&&!owner(c).isEmpty()){schedule(c);now(c);push(c,"sync");}}
         else {prefs(c).edit().remove("cursor").remove("seen").apply();push(c,"disable");((JobScheduler)c.getSystemService(Context.JOB_SCHEDULER_SERVICE)).cancel(JOB);manager(c).cancel(NOTIFICATION_ID);manager(c).cancel(NOTIFICATION_ID+1);}
     }
+    static void testRegistration(Context c){
+        if(isEnabled(c)&&!owner(c).isEmpty())push(c,"testRegistration");
+        else android.widget.Toast.makeText(c,"Allow notifications in Android settings.",android.widget.Toast.LENGTH_LONG).show();
+    }
     private static void schedule(Context c){
         JobScheduler js=(JobScheduler)c.getSystemService(Context.JOB_SCHEDULER_SERVICE);
         if(js.getPendingJob(JOB)==null||!js.getPendingJob(JOB).isPersisted())js.schedule(new JobInfo.Builder(JOB,new ComponentName(c,DeviceAlerts.class))

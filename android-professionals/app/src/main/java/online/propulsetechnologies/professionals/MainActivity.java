@@ -24,7 +24,9 @@ import android.os.Looper;
 import android.content.pm.PackageManager;
 import org.json.JSONObject;
 import android.webkit.*;
-import android.widget.Toast;
+import android.widget.*;
+import android.view.Gravity;
+import android.view.View;
 import java.io.*;
 import java.util.*;
 
@@ -40,6 +42,59 @@ public final class MainActivity extends Activity {
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
     private boolean shuttingDown;
+    private LinearLayout splash;
+    private TextView status;
+    private Button retry;
+    private int loadingGeneration;
+    private boolean testAfterPermission;
+    private void mountWebsite(){
+        FrameLayout root=new FrameLayout(this);
+        root.addView(web);
+        splash=new LinearLayout(this);
+        splash.setOrientation(LinearLayout.VERTICAL);
+        splash.setGravity(Gravity.CENTER);
+        splash.setBackgroundColor(0xfff7f8fa);
+        splash.setClickable(true);
+        TextView brand=new TextView(this);
+        brand.setText("ProPulse");
+        brand.setTextSize(30);
+        brand.setTextColor(0xff123c55);
+        brand.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        splash.addView(brand);
+        status=new TextView(this);
+        status.setGravity(Gravity.CENTER);
+        status.setTextColor(0xff374151);
+        status.setPadding(48,32,48,32);
+        splash.addView(status);
+        retry=new Button(this);
+        retry.setText("Retry");
+        retry.setOnClickListener(v->{
+            web.stopLoading();
+            web.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
+            beginLoading();
+            web.loadUrl(BASE+"/login");
+        });
+        splash.addView(retry);
+        root.addView(splash);
+        setContentView(root);
+        beginLoading();
+    }
+    private void beginLoading(){
+        int gen=++loadingGeneration;
+        splash.setVisibility(View.VISIBLE);
+        retry.setVisibility(View.GONE);
+        status.setText("Connecting to ProPulse…");
+        pollHandler.postDelayed(()->{
+            if(gen==loadingGeneration&&!shuttingDown)
+                showRetry("The website is taking longer than usual. You can wait or retry.");
+        },12000);
+    }
+    private void showRetry(String message){
+        splash.setVisibility(View.VISIBLE);
+        status.setText(message);
+        retry.setVisibility(View.VISIBLE);
+    }
+
     private final Handler pollHandler=new Handler(Looper.getMainLooper());
     private final Runnable pollTask=new Runnable(){public void run(){if(DeviceAlerts.isEnabled(MainActivity.this)&&!DeviceAlerts.owner(MainActivity.this).isEmpty())DeviceAlerts.now(MainActivity.this);pollHandler.postDelayed(this,60000L);}};
     private String resetToken;
@@ -109,7 +164,13 @@ public final class MainActivity extends Activity {
             if(!main || !appOrigin(origin) || !onAppPage())return;
             try {
                 JSONObject data=new JSONObject(message.getData());
-                if("google".equals(data.getString("action"))){
+                if("ready".equals(data.getString("action"))){
+                    loadingGeneration++;
+                    web.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);
+                    splash.setVisibility(View.GONE);
+                }else if("blank".equals(data.getString("action"))){
+                    showRetry("This page could not load. Check your connection and try again.");
+                }else if("google".equals(data.getString("action"))){
                     reply=proxy;
                     startPicker(data.getString("state"),data.getString("clientId"));
                 }else if("owner".equals(data.getString("action"))){
@@ -141,6 +202,7 @@ public final class MainActivity extends Activity {
         });
         web.setWebViewClient(new WebViewClient() {
             @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap icon){
+                beginLoading();
                 pageLoaded=false;
                 reply=null;
                 if(picker!=null)picker.cancel();
@@ -170,13 +232,25 @@ public final class MainActivity extends Activity {
                 return true;
             }
             @Override public void onPageFinished(WebView view,String url){if(appPage(Uri.parse(url))){pageLoaded=true;deliverAction();}}
+            @Override public void onReceivedError(WebView v,WebResourceRequest req,WebResourceError error){
+                if(req.isForMainFrame()){
+                    loadingGeneration++;
+                    showRetry("Unable to connect to ProPulse. Check your connection and retry.");
+                }
+            }
+            @Override public void onReceivedHttpError(WebView v,WebResourceRequest req,WebResourceResponse res){
+                if(req.isForMainFrame()){
+                    loadingGeneration++;
+                    showRetry("ProPulse is unavailable (HTTP "+res.getStatusCode()+"). Please retry.");
+                }
+            }
             @Override public void onReceivedSslError(WebView v,SslErrorHandler handler,android.net.http.SslError error){handler.cancel();}
             @Override public boolean onRenderProcessGone(WebView view,RenderProcessGoneDetail detail){
                 if(!shuttingDown){Toast.makeText(MainActivity.this,"App restarted. Review any unfinished payment.",Toast.LENGTH_LONG).show();recreate();}
                 return true;
             }
         });
-        setContentView(web);
+        mountWebsite();
         if(resetToken!=null || openLeads)navigateAction();else web.loadUrl(BASE+"/login");
     }
     private boolean onAppPage(){return web!=null&&web.getUrl()!=null&&appPage(Uri.parse(web.getUrl()));}
@@ -198,18 +272,20 @@ public final class MainActivity extends Activity {
         if(id.isEmpty()){if(!DeviceAlerts.owner(this).isEmpty())DeviceAlerts.clear(this);return;}
         if(!id.matches("[1-9][0-9]{0,9}"))return;
         DeviceAlerts.setOwner(this,id);
-        String key="asked-"+id;
+        String key="asked-test63-"+id;
         android.content.SharedPreferences prefs=getSharedPreferences("lead-alerts",MODE_PRIVATE);
-        if(DeviceAlerts.isRequested(this)||prefs.getBoolean(key,false))return;
+        if(prefs.getBoolean(key,false))return;
         prefs.edit().putBoolean(key,true).apply();
         new AlertDialog.Builder(this).setTitle("New lead notifications")
-            .setMessage("Receive alerts for matching services and locations on this phone?")
+            .setMessage("Enable matching lead alerts and send one Firebase test to this phone?")
             .setNegativeButton("Not now",null)
-            .setPositiveButton("Enable",(d,w)->{
+            .setPositiveButton("Enable and test",(d,w)->{
                 if(!id.equals(DeviceAlerts.owner(this)))return;
                 DeviceAlerts.enable(this,true);
-                if(android.os.Build.VERSION.SDK_INT>=33&&!DeviceAlerts.permitted(this))
+                if(android.os.Build.VERSION.SDK_INT>=33&&!DeviceAlerts.permitted(this)){
+                    testAfterPermission=true;
                     requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},ALERT_PERMISSION);
+                }else DeviceAlerts.testRegistration(this);
             }).show();
     }
 
@@ -248,7 +324,9 @@ public final class MainActivity extends Activity {
         if(reply!=null)reply.postMessage("{\"state\":"+JSONObject.quote(state)+",\"token\":"+
             JSONObject.quote(token)+",\"error\":"+JSONObject.quote(error)+"}");
     }
-    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==ALERT_PERMISSION){if(!DeviceAlerts.owner(this).isEmpty())DeviceAlerts.enable(this,DeviceAlerts.permitted(this));}}
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==ALERT_PERMISSION){if(!DeviceAlerts.owner(this).isEmpty())DeviceAlerts.enable(this,DeviceAlerts.permitted(this));
+        if(testAfterPermission&&DeviceAlerts.permitted(this))DeviceAlerts.testRegistration(this);
+        testAfterPermission=false;}}
     @Override protected void onResume(){super.onResume();pollHandler.removeCallbacks(pollTask);pollHandler.post(pollTask);if(DeviceAlerts.isEnabled(this)&&!DeviceAlerts.owner(this).isEmpty())DeviceAlerts.setOwner(this,DeviceAlerts.owner(this));}
     private static WebResourceResponse response(int status,String reason){
         return new WebResourceResponse("text/plain","UTF-8",status,reason,Collections.<String,String>emptyMap(),new ByteArrayInputStream(new byte[0]));
@@ -279,5 +357,5 @@ public final class MainActivity extends Activity {
             @Override public void onReceiveValue(String r){if(!"true".equals(r)){if(web!=null&&web.canGoBack())web.goBack();else finish();}}
         });
     }
-    @Override public void onDestroy(){if(picker!=null)picker.cancel();pollHandler.removeCallbacks(pollTask);shuttingDown=true;if(fileCallback!=null){fileCallback.onReceiveValue(null);fileCallback=null;}if(web!=null){web.destroy();web=null;}super.onDestroy();}
+    @Override public void onDestroy(){pollHandler.removeCallbacksAndMessages(null);if(picker!=null)picker.cancel();pollHandler.removeCallbacks(pollTask);shuttingDown=true;if(fileCallback!=null){fileCallback.onReceiveValue(null);fileCallback=null;}if(web!=null){web.destroy();web=null;}super.onDestroy();}
 }
