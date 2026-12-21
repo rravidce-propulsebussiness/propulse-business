@@ -19,6 +19,7 @@ import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.*;
+import java.util.*;
 import java.util.regex.Pattern;
 
 /** Opt-in alerts from authenticated, server-filtered marketplace. Never include customer contact data. */
@@ -34,36 +35,36 @@ public final class DeviceAlerts extends JobService {
     static void channels(Context c){
         NotificationChannel channel=new NotificationChannel(CHANNEL,"New matching leads",NotificationManager.IMPORTANCE_HIGH);
         channel.setDescription("New leads matching your professional services and locations");
-        channel.enableVibration(true); channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+        channel.setVibrationPattern(new long[]{0,280,140,280});channel.enableVibration(true); channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
         manager(c).createNotificationChannel(channel);
     }
-    static boolean permitted(Context c){return manager(c).areNotificationsEnabled()&&
+    static boolean permitted(Context c){NotificationChannel channel=manager(c).getNotificationChannel(CHANNEL);return (channel==null||channel.getImportance()!=NotificationManager.IMPORTANCE_NONE)&&manager(c).areNotificationsEnabled()&&
       (Build.VERSION.SDK_INT<33||c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)==android.content.pm.PackageManager.PERMISSION_GRANTED);}
     static String owner(Context c){return prefs(c).getString("owner","");}
     static boolean isEnabled(Context c){return prefs(c).getBoolean("enabled",false)&&permitted(c);}
     static boolean isRequested(Context c){return prefs(c).getBoolean("enabled",false);}
     private static void push(Context c,String method){try{Class<?> cls=Class.forName("online.propulsetechnologies.professionals.FirebasePush");cls.getMethod(method,Context.class).invoke(null,c.getApplicationContext());}catch(Exception ignored){}}
-    static void setOwner(Context c,String uid){
+    static synchronized void setOwner(Context c,String uid){
         if(!uid.matches("[1-9][0-9]{0,9}"))return;
         SharedPreferences p=prefs(c);
-        if(!uid.equals(owner(c))){ manager(c).cancel(NOTIFICATION_ID);p.edit().putString("owner",uid).remove("cursor").remove("seen").remove("lastAlertAt").apply(); }
+        if(!uid.equals(owner(c))){ if(!owner(c).isEmpty())clear(c);manager(c).cancel(NOTIFICATION_ID);manager(c).cancel(NOTIFICATION_ID+1);p.edit().putString("owner",uid).remove("cursor").remove("seen").remove("lastAlertAt").apply(); }
         if(isEnabled(c)){schedule(c);now(c);push(c,"sync");}
     }
-    static void clear(Context c){
-        push(c,"disable");
-        prefs(c).edit().remove("owner").remove("cursor").remove("seen").remove("lastAlertAt").apply();
+    static synchronized void clear(Context c){
+        if(!owner(c).isEmpty())push(c,"disable");
+        prefs(c).edit().remove("enabled").remove("owner").remove("cursor").remove("seen").remove("lastAlertAt").apply();
         ((JobScheduler)c.getSystemService(Context.JOB_SCHEDULER_SERVICE)).cancel(JOB);
-        manager(c).cancel(NOTIFICATION_ID);
+        manager(c).cancel(NOTIFICATION_ID);manager(c).cancel(NOTIFICATION_ID+1);
     }
-    static void enable(Context c,boolean enabled){
+    static synchronized void enable(Context c,boolean enabled){
         prefs(c).edit().putBoolean("enabled",enabled).apply();
         if(enabled){channels(c);if(isEnabled(c)&&!owner(c).isEmpty()){schedule(c);now(c);push(c,"sync");}}
-        else {push(c,"disable");((JobScheduler)c.getSystemService(Context.JOB_SCHEDULER_SERVICE)).cancel(JOB);manager(c).cancel(NOTIFICATION_ID);}
+        else {prefs(c).edit().remove("cursor").remove("seen").apply();push(c,"disable");((JobScheduler)c.getSystemService(Context.JOB_SCHEDULER_SERVICE)).cancel(JOB);manager(c).cancel(NOTIFICATION_ID);manager(c).cancel(NOTIFICATION_ID+1);}
     }
     private static void schedule(Context c){
         JobScheduler js=(JobScheduler)c.getSystemService(Context.JOB_SCHEDULER_SERVICE);
-        if(js.getPendingJob(JOB)==null)js.schedule(new JobInfo.Builder(JOB,new ComponentName(c,DeviceAlerts.class))
-          .setPeriodic(15*60*1000L).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build());
+        if(js.getPendingJob(JOB)==null||!js.getPendingJob(JOB).isPersisted())js.schedule(new JobInfo.Builder(JOB,new ComponentName(c,DeviceAlerts.class))
+          .setPersisted(true).setPeriodic(15*60*1000L).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build());
     }
     static void now(Context c){final Context app=c.getApplicationContext();EXEC.execute(new Runnable(){public void run(){try{poll(app);}catch(Exception ignored){}}});}
     @Override public boolean onStartJob(final JobParameters p){stopped=false;EXEC.execute(new Runnable(){public void run(){try{if(!stopped)poll(DeviceAlerts.this);}catch(Exception ignored){}finally{if(!stopped)jobFinished(p,false);}}});return true;}
@@ -101,31 +102,34 @@ public final class DeviceAlerts extends JobService {
         JSONObject d=get("/api/leads?status=available&page=1&limit=50");if(d==null||!uid.equals(owner(c))||!isEnabled(c))return;
         JSONArray items=d.optJSONArray("items");if(items==null)return;push(c,"sync");
         SharedPreferences p=prefs(c);long cursor=p.getLong("cursor",0), newest=cursor;
-        int count=0;long now=System.currentTimeMillis();
+        List<String> ids=new ArrayList<>();long now=System.currentTimeMillis();
         // First successful poll is the baseline: no alerts for pre-existing leads.
-        for(int i=0;i<items.length();i++){JSONObject row=items.optJSONObject(i);if(row==null||!eligible(row))continue;long t=timestamp(row.optString("created_at"));if(t<=0||t>now+5*60*1000L)continue;newest=Math.max(newest,t);if(cursor>0&&t>cursor&&t>now-24*60*60*1000L)count++;}
-        if(!uid.equals(owner(c))||!isEnabled(c))return;
-        if(cursor==0)newest=Math.max(newest,now);
-        p.edit().putLong("cursor",newest).apply();
-        if(count>0)show(c,count);
+        for(int i=0;i<items.length();i++){JSONObject row=items.optJSONObject(i);if(row==null||!eligible(row))continue;long t=timestamp(row.optString("created_at"));if(t<=0||t>now+5*60*1000L)continue;newest=Math.max(newest,t);if(cursor>0&&t>cursor&&t>now-24*60*60*1000L)ids.add(row.optString("id"));}
+        synchronized(DeviceAlerts.class){
+            if(!uid.equals(owner(c))||!isEnabled(c))return;
+            if(cursor==0)newest=Math.max(newest,now);
+            p.edit().putLong("cursor",newest).apply();
+            arrivals(c,uid,ids);
+        }
     }
-    // A recent FCM alert already announces these arrivals; the next poll updates the local cursor.
-    static void showPush(Context c,int count){
-        if(!isEnabled(c)||owner(c).isEmpty())return;
-        long now=System.currentTimeMillis();
-        if(now-prefs(c).getLong("lastAlertAt",0)<45000L)return;
+    static synchronized void arrivals(Context c,String uid,List<String> ids){
+        if(!uid.equals(owner(c))||!isEnabled(c)||uid.isEmpty())return;
+        SharedPreferences p=prefs(c);
+        ArrivalHistory history=new ArrivalHistory(p.getString("seen",""));
+        int count=history.add(ids);
+        if(count==0)return;
         show(c,count);
-        now(c);
+        p.edit().putString("seen",history.save()).apply();
     }
-    static void show(Context c,int count){
-        if(!isEnabled(c)||owner(c).isEmpty())return;
-        long now=System.currentTimeMillis();if(now-prefs(c).getLong("lastAlertAt",0)<45000L)return;
-        prefs(c).edit().putLong("lastAlertAt",now).apply();
+    static synchronized void test(Context c,String uid){
+        if(uid.equals(owner(c))&&isEnabled(c)&&!uid.isEmpty())show(c,0);
+    }
+    private static void show(Context c,int count){
         channels(c);
         Intent intent=new Intent(c,MainActivity.class).setAction("online.propulsetechnologies.professionals.OPEN_LEADS").addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent pi=PendingIntent.getActivity(c,4213,intent,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        Notification n=new Notification.Builder(c,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(count==1?"New lead just arrived":"New matching leads").setContentText(count==1?"A new enquiry matches your services. Tap to view.":count+" new matching enquiries. Tap to view.")
+        Notification n=new Notification.Builder(c,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(count==0?"ProPulse test alert":count==1?"New lead just arrived":"New matching leads").setContentText(count==0?"Firebase delivered this test to your phone.":count==1?"A new enquiry matches your services. Tap to view.":count+" new matching enquiries. Tap to view.")
           .setColor(0xfff27442).setContentIntent(pi).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).setCategory(Notification.CATEGORY_RECOMMENDATION).build();
-        manager(c).notify(NOTIFICATION_ID,n);
+        manager(c).notify(count==0?NOTIFICATION_ID+1:NOTIFICATION_ID,n);
     }
 }

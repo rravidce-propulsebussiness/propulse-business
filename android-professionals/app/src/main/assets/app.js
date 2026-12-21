@@ -228,9 +228,43 @@ function manualTopup(draft){
 async function showNotifications(id){let d=await api('/notifications?page=1&limit=20');if(!still(id))return;let items=arr(d);main.innerHTML=heading('Notifications','Updates from your ProPulse account.')+alertBanner(true)+(items.length?'<button id="readAll" class="secondary" style="margin-bottom:12px">Mark all read</button>'+items.map((n,i)=>'<article class="card '+(!n.is_read&&!n.read_at?'alert-unread':'')+'"><h3>'+esc(n.title||'Update')+'</h3><p class="detail">'+esc(n.message||n.body||'')+'</p><div class="row"><small>'+esc(date(n.created_at))+'</small>'+(!n.is_read&&!n.read_at?'<button class="link" data-read="'+i+'">Mark read</button>':'')+'</div></article>').join(''):empty('No notifications','You’re all caught up.'));bindAlerts();$('readAll')?.addEventListener('click',async()=>{try{await api('/notifications/read-all','POST');switchTab('notifications')}catch(e){toast(e.message)}});main.querySelectorAll('[data-read]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('/notifications/'+encodeURIComponent(items[Number(b.dataset.read)].id)+'/read','PATCH');switchTab('notifications')}catch(e){toast(e.message);b.disabled=false}})}
 async function showProfile(id){let d=await api('/profile').catch(()=>null);if(!still(id))return;let p=d?.profile||d?.user||d||user;main.innerHTML=heading('Profile','Your professional account.')+'<section class="card"><h2>'+esc(p.name||p.full_name||p.business_name||user.name||'Professional')+'</h2><div class="kv"><span>Account</span><span>Professional</span></div><div class="kv"><span>Email</span><span>'+esc(p.email||user.email||'—')+'</span></div><div class="kv"><span>Phone</span><span>'+esc(p.phone||user.phone||'—')+'</span></div><div class="kv"><span>Membership</span><span>'+esc(pro()?'Pro':'Standard')+'</span></div><a class="link" href="https://propulsetechnologies.online/profile">Manage account on website</a></section><button id="logout" class="primary">Sign out</button><p class="muted" style="margin-top:18px;font-size:12px;text-align:center">ProPulse Professionals · 4.0</p>';$('logout').onclick=async()=>{let b=$('logout');b.disabled=true;try{await api('/auth/logout','POST');resetSession();}catch(e){toast(e.message);b.disabled=false}}}
 nav.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>switchTab(b.dataset.tab)));$('balance').onclick=()=>switchTab('wallet');modal.addEventListener('click',e=>{if(e.target===modal)closeModal()});window.appBack=()=>{if(authScreen!=='signedin'&&authScreen!=='login')return authBack();if(!modal.hidden){if(busy)return true;closeModal();return true}if(user&&tab!=='leads'){switchTab('leads');return true}return false};
-function alertBanner(full=false){const status=nativeBridge()?.alertStatus?.()||'unsupported';if(status==='unsupported')return '';if(status==='enabled'&&!full)return '';return '<section class="card" id="deviceAlertsCard"><h3>New lead notifications</h3><p class="muted" id="deviceAlertCopy">'+(status==='enabled'?'Device alerts enabled. Background delivery depends on Android scheduling.':'Get sound and notifications for matching leads on your phone.')+'</p><button class="secondary" type="button" id="deviceAlertsToggle">'+(status==='enabled'?'Turn off device alerts':'Enable device alerts')+'</button></section>'}
-function bindAlerts(){const b=$('deviceAlertsToggle');if(b)b.onclick=()=>nativeBridge()?.setAlerts?.(nativeBridge()?.alertStatus?.()!=='enabled')}
-window.onAlertStatus=status=>{const b=$('deviceAlertsToggle'),copy=$('deviceAlertCopy');if(!b||!copy)return;b.textContent=status==='enabled'?'Turn off device alerts':'Enable device alerts';copy.textContent=status==='enabled'?'Device alerts enabled. Background delivery depends on Android scheduling.':status==='permission_required'?'Allow notifications in Android settings.':'Device alerts are off.'};
+function alertCopy(status){
+ if(status==='permission_required')return 'Allow new lead notifications in Android settings.';
+ if(status!=='enabled')return 'Device alerts are off. Enable sound and vibration for new matching leads.';
+ const mode=nativeBridge()?.deliveryStatus?.();
+ const detail={registered:'This phone is registered for Firebase alerts.',connecting:'Connecting to Firebase…',server:'Using periodic checks. The ProPulse push server is unavailable.',config:'Using periodic checks. Firebase setup is incomplete.',token:'Using periodic checks. Check the network and Google Play services.'};
+ return 'Device alerts enabled. '+(detail[mode]||'Background delivery depends on Android scheduling.');
+}
+function alertBanner(full=false){
+ const status=nativeBridge()?.alertStatus?.()||'unsupported';
+ if(status==='unsupported'||(status==='enabled'&&!full))return '';
+ return '<section class="card" id="deviceAlertsCard"><h3>New lead notifications</h3><p class="muted" id="deviceAlertCopy">'+esc(alertCopy(status))+'</p><button class="secondary" type="button" id="deviceAlertsToggle"></button><button class="link" type="button" id="deviceTest" hidden>Send a test alert to this phone</button><p role="status" id="deviceTestResult" hidden></p></section>';
+}
+function bindAlerts(){
+ const bridge=nativeBridge(),b=$('deviceAlertsToggle'),test=$('deviceTest');
+ if(!b||!test)return;
+ b.onclick=()=>bridge.setAlerts(bridge.alertStatus()!=='enabled');
+ test.onclick=async()=>{
+  const result=$('deviceTestResult'),deviceId=bridge.alertDeviceId?.();
+  if(!deviceId||bridge.alertStatus()!=='enabled'||bridge.deliveryStatus?.()!=='registered')return;
+  result.hidden=false;result.textContent='Sending test…';test.disabled=true;
+  try{
+   const d=await api('/notifications/android-device/test','POST',{deviceId});
+   result.textContent=d.accepted?'Firebase accepted the test. Look for a ProPulse test alert on this phone.':'Test could not be sent.';
+  }catch(e){result.textContent=e.message||'Could not send a test alert.'}
+  finally{test.disabled=false}
+ };
+ window.onAlertStatus(bridge.alertStatus());
+}
+window.onAlertStatus=status=>{
+ const b=$('deviceAlertsToggle'),copy=$('deviceAlertCopy'),test=$('deviceTest');
+ if(!b||!copy)return;
+ b.textContent=status==='enabled'?'Turn off device alerts':status==='permission_required'?'Allow notifications':'Enable device alerts';
+ copy.textContent=alertCopy(status);
+ if(test)test.hidden=status!=='enabled'||nativeBridge()?.deliveryStatus?.()!=='registered';
+ if(status!=='enabled'&&$('deviceTestResult'))$('deviceTestResult').hidden=true;
+};
+setInterval(()=>{if(!document.hidden&&$('deviceAlertsToggle'))window.onAlertStatus(nativeBridge()?.alertStatus?.())},2500);
 window.openLeadAlerts=()=>{if(user&&authScreen==='signedin'&&!busy)switchTab('leads')};
 let authScreen='login', authGeneration=0, googleAttempt=null, resetInProgress=false, queuedReset=null, appBooted=false;
 const nativeBridge=()=>window.ProPulseNative||null;

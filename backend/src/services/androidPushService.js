@@ -15,7 +15,7 @@ function validDevice({deviceId,token,packageName}={}){
  return packageName===PACKAGE&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(String(deviceId||''))&&typeof token==='string'&&token.length>=30&&token.length<=4096&&/^[A-Za-z0-9_:.\-]+$/.test(token);
 }
 async function register(user,body){
- if(user?.role!=='business'||!validDevice(body))return false;
+ if(user?.role!=='business'||String(user.id)!==body?.userId||!validDevice(body))return false;
  const {deviceId,token}=body;
  await pool.query(
   `INSERT INTO android_push_devices(device_id,user_id,auth_version,fcm_token)
@@ -28,10 +28,43 @@ async function register(user,body){
 }
 function eligible(lead,cursor,now){
  const t=Date.parse(lead?.created_at||'');
- return Number.isFinite(t)&&t>cursor&&t>now-24*60*60*1000&&t<=now+300000&&lead.status==='available'&&!lead.is_purchased&&!(lead.is_exclusive&&!lead.exclusive_can_buy)&&!TEST.test([lead.customer_name,lead.requirement,lead.title,lead.custom_fields?.['Meta Form']].join(' '));
+ return Number.isFinite(t)&&t>cursor&&t>now-24*60*60*1000&&t<=now&&Number(lead.buyer_slots_remaining??1)>0&&lead.status==='available'&&!lead.is_purchased&&!(lead.is_exclusive&&!lead.exclusive_can_buy)&&!TEST.test([lead.customer_name,lead.requirement,lead.title,lead.custom_fields?.['Meta Form']].join(' '));
 }
-function outbound(row,count){
- return {message:{token:row.fcm_token,data:{kind:'new_lead',userId:String(row.user_id),count:String(count)},android:{priority:'HIGH',ttl:'3600s',restricted_package_name:PACKAGE,collapse_key:'pp_new_lead'}}};
+function config(user){
+ const key=String(process.env.PROPULSE_ANDROID_FIREBASE_API_KEY||'').trim();
+ return {userId:String(user.id),senderConfigured:Boolean(credentials()),apiKey:/^AIza[A-Za-z0-9_-]{35}$/.test(key)?key:null};
+}
+function owned(user,deviceId){
+ return user?.role==='business'&&typeof deviceId==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(deviceId);
+}
+async function remove(user,deviceId){
+ if(!owned(user,deviceId))return false;
+ await pool.query('DELETE FROM android_push_devices WHERE device_id=$1 AND user_id=$2 AND auth_version=$3',[deviceId,user.id,user.auth_version]);
+ return true;
+}
+function outbound(row,ids,kind='new_lead'){
+ const data={kind,userId:String(row.user_id),deviceId:row.device_id};
+ if(kind==='new_lead'){data.count=String(ids.length);data.leadIds=ids.join(',');}
+ return {message:{token:row.fcm_token,data,android:{priority:'HIGH',ttl:kind==='test'?'60s':'3600s',restrictedPackageName:PACKAGE}}};
+}
+async function deliver(row,auth,payload){
+ const r=await fetch(FCM,{method:'POST',headers:{authorization:'Bearer '+auth,'content-type':'application/json'},body:JSON.stringify(payload),redirect:'error',signal:AbortSignal.timeout(10000)});
+ if(r.ok)return true;
+ const d=await r.json().catch(()=>({}));const code=d.error?.details?.find(v=>v.errorCode)?.errorCode;
+ if(code==='UNREGISTERED'){
+   await pool.query('DELETE FROM android_push_devices WHERE device_id=$1 AND fcm_token=$2',[row.device_id,row.fcm_token]);
+   return false;
+ }
+ if(r.status===401)cached=null;
+ throw new Error('FCM delivery failed');
+}
+async function testDevice(user,deviceId){
+ if(!owned(user,deviceId))return false;
+ const c=credentials();if(!c)throw new Error('Sender unavailable');
+ const row=(await pool.query(`SELECT d.device_id,d.user_id,d.fcm_token FROM android_push_devices d
+   WHERE d.device_id=$1 AND d.user_id=$2 AND d.auth_version=$3`,[deviceId,user.id,user.auth_version])).rows[0];
+ if(!row||String(row.user_id)!==String(user.id)||row.device_id!==deviceId)return false;
+ return deliver(row,await accessToken(c),outbound(row,[],'test'));
 }
 async function accessToken(c){
  if(cached&&cached.until>Date.now()+60000)return cached.value;
@@ -45,28 +78,33 @@ async function accessToken(c){
 }
 async function processAndroidPush({limit=40}={}){
  const c=credentials();if(!c)return {configured:false,sent:0,failed:0};
- const auth=await accessToken(c);
- const rows=(await pool.query(`SELECT d.device_id,d.user_id,d.fcm_token,d.auth_version,d.cursor_at
+ let authPromise;
+ const rows=(await pool.query(`SELECT d.device_id,d.user_id,d.fcm_token,d.auth_version,d.cursor_at,CURRENT_TIMESTAMP AS scan_at
     FROM android_push_devices d JOIN users u ON u.id=d.user_id
     WHERE u.role='business' AND u.is_active=TRUE AND u.auth_version=d.auth_version
       AND d.last_seen_at>NOW()-INTERVAL '7 days'
-      AND d.last_scan_at<NOW()-INTERVAL '30 seconds'
+      AND d.last_scan_at<NOW()-INTERVAL '4 seconds'
+      AND EXISTS (SELECT 1 FROM leads l WHERE l.status='available'
+        AND l.created_at>d.cursor_at AND l.created_at>NOW()-INTERVAL '24 hours'
+        AND l.created_at<=NOW())
     ORDER BY d.last_scan_at,d.device_id LIMIT $1`,[Math.max(1,Math.min(100,Number(limit)||40))])).rows;
  let sent=0,failed=0;
- for(const row of rows){
+ let next=0;
+ async function worker(){
+ while(next<rows.length){
+  const row=rows[next++];
   try{
    // Reuse the same authenticated marketplace eligibility, capacity, and profile matching.
-   const now=Date.now(),cursor=new Date(row.cursor_at).getTime();
+   const now=row.scan_at?new Date(row.scan_at).getTime():Date.now(),cursor=new Date(row.cursor_at).getTime();
    const result=await getMarketplacePage({userId:row.user_id,role:'business',status:'available',page:1,limit:50});
-   const leads=Array.isArray(result?.items)?result.items.filter(l=>eligible(l,cursor,now)):[];
+   if(!Array.isArray(result?.items)||result.degraded||result.unavailable)throw new Error('Incomplete marketplace read');
+   const leads=result.items.filter(l=>eligible(l,cursor,now));
    if(leads.length){
-    const r=await fetch(FCM,{method:'POST',headers:{authorization:'Bearer '+auth,'content-type':'application/json'},body:JSON.stringify(outbound(row,leads.length)),redirect:'error',signal:AbortSignal.timeout(10000)});
-    if(!r.ok){
-      const d=await r.json().catch(()=>({}));const code=d.error?.details?.find(v=>v.errorCode)?.errorCode;
-      if(code==='UNREGISTERED'){await pool.query('DELETE FROM android_push_devices WHERE device_id=$1 AND fcm_token=$2',[row.device_id,row.fcm_token]);continue}
-      if(r.status===401)cached=null;
-      throw new Error('FCM delivery failed');
-    }
+    const ids=[...new Set(leads.map(l=>String(l.id)).filter(id=>/^[1-9][0-9]{0,18}$/.test(id)))];
+    if(!ids.length)throw new Error('Missing lead identifiers');
+    if(!authPromise)authPromise=accessToken(c);
+    const auth=await authPromise;
+    if(!await deliver(row,auth,outbound(row,ids)))continue;
     sent++;
    }
    // Advance only after a successful marketplace read and successful send if needed.
@@ -76,6 +114,8 @@ async function processAndroidPush({limit=40}={}){
    failed++;await pool.query('UPDATE android_push_devices SET last_scan_at=NOW() WHERE device_id=$1 AND fcm_token=$2',[row.device_id,row.fcm_token]);
   }
  }
+ }
+ await Promise.all(Array.from({length:Math.min(4,rows.length)},worker));
  return {configured:true,sent,failed};
 }
-module.exports={validDevice,register,eligible,outbound,processAndroidPush};
+module.exports={senderConfigured:()=>Boolean(credentials()),validDevice,register,eligible,outbound,processAndroidPush,config,remove,testDevice};

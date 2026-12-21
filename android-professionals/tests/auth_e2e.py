@@ -22,6 +22,9 @@ class AuthFixture(Fixture):
    else:out={'documents':[{'id':1}]};status=201
   elif path=='/api/auth/forgot-password':self.forgot_count+=1;assert data['email']=='qa@example.invalid';out={'message':'If an account exists for this email, a reset link will be sent. Check your inbox.'}
   elif path=='/api/auth/reset-password':self.reset_count+=1;assert data['token']=='a'*64;assert data['password']=='NewPass123';out={'message':'Password reset'}
+  elif path=='/api/notifications/android-device/test':
+   assert data=={'deviceId':'00000000-0000-4000-8000-000000000001'};assert self.authed
+   out={'accepted':True}
   elif path=='/api/auth/google/config':out={'clientId':'12345-example.apps.googleusercontent.com'}
   elif path=='/api/auth/google':
    self.google_count+=1;assert data['credential']==self.google_credential
@@ -96,16 +99,23 @@ def google_paste(p,f):
  p.locator('#googleReturnLink').fill(BASE+'/android-google/return.html#'+envelope);p.locator('#googleFinish').click();wait(p,'Find leads');assert f.google_count==1
 def google_cancel(p,f):
  envelope=browser_handoff(p,f);p.locator('#googleCancel').click();p.evaluate('(envelope)=>window.onGoogleReturn(envelope)',envelope);assert f.google_count==0;assert p.locator('#googleLogin').is_enabled()
+def push_ui(p,f):
+ p.evaluate('''()=>{Object.assign(window.ProPulseNative,{deliveryStatus(){return this.mode},mode:"server",alertDeviceId(){return "00000000-0000-4000-8000-000000000001"}})}''')
+ p.locator('#email').fill('qa@example.invalid');p.locator('#password').fill('Test123456');p.locator('#login button[type=submit]').click();wait(p,'Find leads')
+ p.locator('#deviceAlertsToggle').click();wait(p,'Using periodic checks');assert p.locator('#deviceTest').is_hidden()
+ p.evaluate('window.ProPulseNative.mode="registered"');wait(p,'registered for Firebase alerts')
+ p.locator('#deviceTest').click();wait(p,'Firebase accepted the test')
+ p.locator('#deviceAlertsToggle').click();wait(p,'Device alerts are off.');assert p.locator('#deviceTest').is_hidden()
 def alerts(p,f):
  p.locator('#email').fill('qa@example.invalid');p.locator('#password').fill('Test123456');p.locator('#login button[type=submit]').click();wait(p,'Find leads');p.locator('#deviceAlertsToggle').click();wait(p,'Device alerts enabled')
  p.locator('[data-tab=notifications]').click();p.locator('#deviceAlertsToggle').click();wait(p,'Device alerts are off.')
  p.locator('[data-tab=profile]').click();p.locator('#logout').click();wait(p,'Welcome back.');assert p.evaluate("window.ProPulseNative.owner") is None
 with sync_playwright() as pw:
  browser=pw.chromium.launch(headless=True,args=['--no-sandbox'],**({'executable_path':BROWSER} if BROWSER else {}))
- for name,fn in [('In-app professional signup and company proof',signup),('Signup proof retry after app restart',resume),('In-app forgot and reset password; reject foreign links',recovery),('Encrypted browser Google return and one-use state',google),('Google nonprofessional role rejection',google_admin),('Modified encrypted credential rejected',google_tamper),('Encrypted return link manual fallback and origin check',google_paste),('Cancelled attempt cannot sign in',google_cancel),('Native alert opt-in, opt-out and logout (mock bridge)',alerts)]:
+ for name,fn in [('In-app professional signup and company proof',signup),('Signup proof retry after app restart',resume),('In-app forgot and reset password; reject foreign links',recovery),('Encrypted browser Google return and one-use state',google),('Google nonprofessional role rejection',google_admin),('Modified encrypted credential rejected',google_tamper),('Encrypted return link manual fallback and origin check',google_paste),('Cancelled attempt cannot sign in',google_cancel),('Native alert opt-in, opt-out and logout (mock bridge)',alerts),('Fallback, registration, self-test and disable',push_ui)]:
   c,p,f=new(browser)
   errors=[];p.on('pageerror',lambda e:errors.append(str(e)))
   try:fn(p,f);assert not errors,errors;print('PASS',name,flush=True)
   finally:c.close()
  browser.close()
- print('9 authentication and alert UI tests passed.')
+ print('10 authentication and alert UI tests passed.')

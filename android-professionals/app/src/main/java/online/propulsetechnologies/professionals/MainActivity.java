@@ -177,10 +177,18 @@ public final class MainActivity extends Activity {
     private final class NativeBridge {
         @JavascriptInterface public void setSession(final String id){runOnUiThread(new Runnable(){public void run(){if(onAppPage())DeviceAlerts.setOwner(MainActivity.this,id);}});}
         @JavascriptInterface public void clearSession(){runOnUiThread(new Runnable(){public void run(){if(onAppPage())DeviceAlerts.clear(MainActivity.this);}});}
+        @JavascriptInterface public String deliveryStatus(){
+            return getSharedPreferences("pp-fcm-v1",MODE_PRIVATE).getString("status","periodic");
+        }
+        @JavascriptInterface public String alertDeviceId(){
+            return DeviceAlerts.isEnabled(MainActivity.this)?getSharedPreferences("pp-fcm-v1",MODE_PRIVATE).getString("install",""):"";
+        }
         @JavascriptInterface public String alertStatus(){return DeviceAlerts.isEnabled(MainActivity.this)?"enabled":DeviceAlerts.isRequested(MainActivity.this)?"permission_required":"disabled";}
         @JavascriptInterface public void setAlerts(final boolean enabled){runOnUiThread(new Runnable(){public void run(){if(!onAppPage())return;DeviceAlerts.enable(MainActivity.this,enabled);if(enabled&&!DeviceAlerts.permitted(MainActivity.this)){
             if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},ALERT_PERMISSION);
-            else launch(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()));
+            else launch(new Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName())
+                    .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,DeviceAlerts.CHANNEL));
         }reportAlertStatus();}});}
         @JavascriptInterface public void launchGoogleBrowser(final String state,final String publicKey){runOnUiThread(new Runnable(){public void run(){
             if(!onAppPage()||state==null||!state.matches("[a-f0-9]{64}")||publicKey==null||!publicKey.matches("[A-Za-z0-9_-]{350,450}"))return;
@@ -191,7 +199,7 @@ public final class MainActivity extends Activity {
     }
     private void reportAlertStatus(){if(onAppPage())web.evaluateJavascript("window.onAlertStatus&&window.onAlertStatus("+JSONObject.quote(DeviceAlerts.isEnabled(this)?"enabled":DeviceAlerts.isRequested(this)?"permission_required":"disabled")+")",null);}
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==ALERT_PERMISSION){if(DeviceAlerts.permitted(this))DeviceAlerts.enable(this,true);reportAlertStatus();}}
-    @Override protected void onResume(){super.onResume();pollHandler.removeCallbacks(pollTask);pollHandler.post(pollTask);reportAlertStatus();}
+    @Override protected void onResume(){super.onResume();pollHandler.removeCallbacks(pollTask);pollHandler.post(pollTask);if(DeviceAlerts.isEnabled(this)&&!DeviceAlerts.owner(this).isEmpty())DeviceAlerts.setOwner(this,DeviceAlerts.owner(this));reportAlertStatus();}
     private static WebResourceResponse response(int status,String reason){
         return new WebResourceResponse("text/plain","UTF-8",status,reason,Collections.<String,String>emptyMap(),new ByteArrayInputStream(new byte[0]));
     }

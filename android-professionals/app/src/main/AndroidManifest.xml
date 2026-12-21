@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="online.propulsetechnologies.professionals" android:versionCode="5" android:versionName="5.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="online.propulsetechnologies.professionals" android:versionCode="6" android:versionName="6.0">
   <uses-permission android:name="android.permission.INTERNET"/>
+  <uses-permission android:name="android.permission.VIBRATE"/>
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
   <application android:theme="@style/AppTheme" android:label="ProPulse Professionals" android:icon="@drawable/ic_launcher" android:allowBackup="false" android:debuggable="false" android:usesCleartextTraffic="false" android:supportsRtl="true">
     <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop" android:configChanges="keyboardHidden|orientation|screenSize" android:windowSoftInputMode="adjustResize">
