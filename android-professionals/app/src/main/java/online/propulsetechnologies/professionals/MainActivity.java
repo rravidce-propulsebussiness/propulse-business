@@ -72,6 +72,8 @@ public final class MainActivity extends Activity {
         web.setBackgroundColor(0xfff4f6f8);
         WebView.setWebContentsDebuggingEnabled(false);
         WebSettings s=web.getSettings();
+        // Required by the bundled UI. Only packaged scripts run. Frames, file access,
+        // third-party cookies and off-origin network requests are blocked below.
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);
@@ -83,7 +85,7 @@ public final class MainActivity extends Activity {
         s.setJavaScriptCanOpenWindowsAutomatically(false);
         s.setSaveFormData(false);
         s.setGeolocationEnabled(false);
-        if (android.os.Build.VERSION.SDK_INT >= 26) s.setSafeBrowsingEnabled(true);
+        s.setSafeBrowsingEnabled(true);
         CookieManager.getInstance().setAcceptCookie(true);
         // Manual-only release: no third-party script, frames or cookies.
         CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
@@ -142,7 +144,7 @@ public final class MainActivity extends Activity {
                 }
                 if(!trustedHttps(u)||!req.isForMainFrame())return true;
                 if(appPage(u))return false;
-                // Account management remains on ProPulse's website; never load it inside this WebView.
+                // Keep external pages outside the app bridge.
                 if(req.hasGesture()&&appOrigin(u))launch(new Intent(Intent.ACTION_VIEW,u));
                 return true;
             }
