@@ -32,4 +32,3 @@ dependencies {
  implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'
  connectedImplementation 'com.google.firebase:firebase-messaging:24.1.0'
 }
-

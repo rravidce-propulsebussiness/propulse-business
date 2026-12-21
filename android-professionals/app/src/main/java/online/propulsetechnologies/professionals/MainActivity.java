@@ -281,4 +281,3 @@ public final class MainActivity extends Activity {
     }
     @Override public void onDestroy(){if(picker!=null)picker.cancel();pollHandler.removeCallbacks(pollTask);shuttingDown=true;if(fileCallback!=null){fileCallback.onReceiveValue(null);fileCallback=null;}if(web!=null){web.destroy();web=null;}super.onDestroy();}
 }
-
