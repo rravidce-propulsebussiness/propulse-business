@@ -1,0 +1,24 @@
+# ProPulse Professionals Android 5.0 — integration draft
+
+Professional-only Android lead marketplace using the existing production ProPulse API, existing marketplace accounts, and manual UPI/bank transfer/wallet payments. The package remains `online.propulsetechnologies.professionals`; sign releases with the same dedicated release key. No signing key, password, server credentials, or Firebase API config belong in this repository.
+
+## Google sign-in
+
+Uses the **existing ProPulse Google web identity** and `/api/auth/google/config`, `/api/auth/google`, `/api/auth/signup` and session cookies — no duplicate Firebase Auth or Supabase account store and no new Android OAuth client. The app creates a random nonce and an ephemeral RSA-OAEP key pair. It opens a dedicated ProPulse HTTPS page in the system browser (not an embedded Google sign-in WebView). Google Identity Services returns a nonce-bound credential. The browser encrypts the credential using AES-GCM with a fresh key, wraps the AES key with the app's public key and returns only ciphertext through the verified HTTPS App Link. The app accepts only its active, unexpired nonce, decrypts, verifies the nonce claim, and submits the original credential to the existing ProPulse server for verification. No unencrypted credential is stored in a URL or browser storage. A manual encrypted return link is available if Android App Links are disabled. A lost app process requires restarting sign-in. The marketplace's verified professional role and account/proof rules continue to apply.
+
+Deploy `frontend/public/android-google/*` and `frontend/public/.well-known/assetlinks.json` via the normal website frontend build. A dedicated Express route serves the well-known asset links JSON when the bundled frontend is enabled. Confirm the HTTPS routes return the correct static files without redirects, that existing Google client permits this website origin, and that no deployment CSP blocks Google Identity Services. Verify real Google account selection, callback and session on a signed handset before release.
+
+## Notifications
+
+Basic build: private sound/vibration notifications when matching new leads are discovered by authenticated polling. Android background job interval is at least 15 minutes and is not an instant delivery guarantee. Connected build adds FCM data-only delivery from the existing `propulse-business-os` Firebase project. The distinct Professionals Firebase Android app ID is `1:425444502827:android:46d559389bf8ae4674696e`, with the release SHA certificates registered. Business OS itself is unchanged.
+
+Get the **Professionals** `google-services.json` from Firebase Project settings. Run `python configure_firebase.py <path>` to write public Android runtime resources (excluded from Git). Build with Android Gradle Plugin 8.7.3, Gradle 8.9, JDK 17, SDK 35: `gradle :app:assembleConnectedRelease`. For a preview without FCM use `gradle :app:assembleBasicRelease`. The Firebase server sender credentials are never included in the APK. Configure the backend-only secret `PROPULSE_ANDROID_FCM_SERVICE_ACCOUNT_JSON` using a dedicated scoped FCM sender for the existing project. Apply the RLS-protected device registry migration via the normal migration runner, then enable the existing notification scheduler. The backend checks each active business account and profile eligibility before sending only a generic count and user ID. Alerts have high importance, privacy on lock screen, tap-to-open leads, and opt-in/opt-out. Server scan cadence and Android device/OEM settings can affect delivery. Verify delivery while the app is backgrounded and after logout.
+
+## QA / release gates
+
+- Isolated browser tests `tests/release_e2e.py` and `tests/auth_e2e.py` use Playwright and optionally CHROME_PATH; no production writes or payments. Google provider is simulated; actual browser handoff encryption/decryption, nonce/ciphertext rejection and role check are exercised.
+- `node backend/scripts/check-android-push.js` from the repository verifies the FCM send contract with mocked network/database.
+- Basic APK built and verified with the existing release certificate; connected build requires the app-specific Firebase config and SDK dependencies.
+- The draft must not be merged until website pages and App Links can be verified, the migration/scheduler/credentials have been configured in staging, and a real device validates login/signup/recovery, receipt selection, FCM delivery and a controlled manual payment approval. Firebase config download was unavailable; no production deployment or payment was performed.
+
+When using the standalone source archive, backend-integration contains the repository-relative website/backend additions. In the GitHub pull request, those files are placed in their normal repository paths and the Android sources in android-professionals/.

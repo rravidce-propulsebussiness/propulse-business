@@ -9,7 +9,7 @@ let deliveryTimer=null,reminderTimer=null,deliveryRunning=false,reminderRunning=
 async function runNotificationDeliveryCore(){
   if(deliveryRunning)return{busy:true};
   deliveryRunning=true;
-  try{return await notifications.processEmailDeliveries({limit:25})}
+  try{const email=await notifications.processEmailDeliveries({limit:25});try{const androidPush=require('./androidPushService');return {...email,android:await androidPush.processAndroidPush({limit:40})};}catch(error){console.error('Android push delivery cycle failed');return {...email,android:{failed:true}};}}
   catch(error){console.error('Notification email delivery cycle failed:',error?.stack||error);return{failed:true,error:error?.message}}
   finally{deliveryRunning=false}
 }

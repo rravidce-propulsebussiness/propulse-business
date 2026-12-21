@@ -1,0 +1,17 @@
+.gradle/
+local.properties
+**/build/
+*.apk
+*.jks
+*.keystore
+.gradle/
+build-v4/
+app/google-services.json
+app/src/connected/res/values/firebase_config.xml
+*.p12
+*.jks
+*.apk
+*.idsig
+
+build-v5/
+__pycache__/

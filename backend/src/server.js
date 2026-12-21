@@ -341,6 +341,17 @@ function serveExactPrerenderedHtml(root){
   };
 }
 if(serveFrontendFromBackend){
+  // Android App Links verification needs an exact, public JSON response. Express static
+  // otherwise ignores dot-prefixed directories; do not enable dotfiles globally.
+  app.get('/.well-known/assetlinks.json',(req,res,next)=>{
+    res.setHeader('Cache-Control','public, max-age=300');
+    res.type('application/json');
+    return res.sendFile(path.join(frontendDist,'.well-known','assetlinks.json'),{dotfiles:'allow'},error=>{
+      if(!error)return;
+      if(res.headersSent)return next(error);
+      return res.status(404).json({error:'Android App Links configuration unavailable'});
+    });
+  });
   const redirectLegacyFrontend=(target,hash='')=>(req,res)=>{
     const queryIndex=req.originalUrl.indexOf('?');
     const query=queryIndex>=0?req.originalUrl.slice(queryIndex):'';
