@@ -33,7 +33,7 @@ class AuthFixture(Fixture):
   r.fulfill(status=status,content_type='application/json',body=json.dumps(out))
 def new(browser):
  context=browser.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)
- context.add_init_script("""window.ProPulseNative={owner:null,alerts:false,launchGoogleBrowser:(state,key)=>{window._googleState=state;window._googleKey=key},setSession(id){this.owner=id},clearSession(){this.owner=null},alertStatus(){return this.alerts?'enabled':'disabled'},setAlerts(v){this.alerts=v;window.onAlertStatus(this.alertStatus())}}""")
+ context.add_init_script("""window.ProPulseNative={owner:null,alerts:false,pickGoogleAccount:(state,key)=>{window._googleState=state;window._googleKey=key},setSession(id){this.owner=id},clearSession(){this.owner=null},alertStatus(){return this.alerts?'enabled':'disabled'},setAlerts(v){this.alerts=v;window.onAlertStatus(this.alertStatus())}}""")
  p=context.new_page();p.set_default_timeout(6000);f=AuthFixture();p.route(BASE+'/**',f.route);p.goto(ASSET);wait(p,'Welcome back.');return context,p,f
 def enter_signup(p):
  p.locator('#createAccount').click();p.locator('#signupForm').wait_for()
@@ -52,53 +52,34 @@ def wait_js(p,expression):
   if p.evaluate(expression):return
   time.sleep(.1)
  raise AssertionError("Condition not met: "+expression+"; "+p.locator("body").inner_text())
-def browser_handoff(p,f):
+def native_login(p,f):
  p.locator('#googleLogin').click();wait_js(p,'Boolean(window._googleState&&window._googleKey)')
  state=p.evaluate('window._googleState');key=p.evaluate('window._googleKey')
  def b64(obj):return base64.urlsafe_b64encode(json.dumps(obj).encode()).decode().rstrip('=')
  token=b64({'alg':'RS256'})+'.'+b64({'email':'qa@example.invalid','name':'QA Account','nonce':state})+'.fixture'
  f.google_credential=token
- browser=p.context.new_page()
- from pathlib import Path
- root=Path(__file__).resolve().parents[1]/'backend-integration/frontend/public/android-google'
- if not root.is_dir():root=Path(__file__).resolve().parents[2]/'frontend/public/android-google'
- def route(r):
-  path=r.request.url.split('#')[0]
-  if path=='https://accounts.google.com/gsi/client':
-   r.fulfill(status=200,content_type='application/javascript',body="""window.google={accounts:{id:{initialize(opts){window._callback=opts.callback;window._nonce=opts.nonce},renderButton(el){el.textContent='Mock Google button'}}}};""");return
-  if path.endswith('/api/auth/google/config'):
-   r.fulfill(status=200,json={'clientId':'12345-example.apps.googleusercontent.com'});return
-  fn=root/path.rsplit('/',1)[-1]
-  if fn.is_file():r.fulfill(status=200,body=fn.read_bytes(),content_type={'.html':'text/html','.css':'text/css','.js':'application/javascript'}[fn.suffix]);return
-  r.abort()
- browser.route('**/*',route)
- browser.goto(BASE+'/android-google/index.html#state='+state+'&key='+key)
- wait_js(browser,'typeof window._callback==="function"')
- assert browser.evaluate('window._nonce')==state
- browser.evaluate('token=>window._callback({credential:token})',token)
- browser.locator('#returnApp').wait_for()
- link=browser.locator('#returnApp').get_attribute('href')
- assert token not in link and link.startswith(BASE+'/android-google/return.html#')
- assert browser.url==BASE+'/android-google/index.html'
- browser.close()
- return link.split('#')[1]
+ assert key=='12345-example.apps.googleusercontent.com'
+ assert len(p.context.pages)==1 and p.url==ASSET
+ return [state,token,'']
+def deliver(p,result):
+ p.evaluate('args=>window.onNativeGoogle(...args)',result)
 def google(p,f):
- envelope=browser_handoff(p,f)
- parts=envelope.split('.')
- p.evaluate('(envelope)=>window.onGoogleReturn(envelope)','0'*64+'.'+'.'.join(parts[1:]))
+ result=native_login(p,f)
+ deliver(p,['0'*64,*result[1:]])
  assert f.google_count==0
- p.evaluate('(envelope)=>window.onGoogleReturn(envelope)',envelope);wait(p,'Find leads');assert f.google_count==1
- p.evaluate('(envelope)=>window.onGoogleReturn(envelope)',envelope);assert f.google_count==1
+ deliver(p,result);wait(p,'Find leads');assert f.google_count==1
+ deliver(p,result);assert f.google_count==1
 def google_admin(p,f):
- f.google_role='admin';envelope=browser_handoff(p,f);p.evaluate('(envelope)=>window.onGoogleReturn(envelope)',envelope);wait(p,'professional / business accounts only');assert p.locator('#nav').is_hidden()
+ f.google_role='admin';deliver(p,native_login(p,f));wait(p,'professional / business accounts only');assert p.locator('#nav').is_hidden()
 def google_tamper(p,f):
- envelope=browser_handoff(p,f);parts=envelope.split('.');parts[3]=('A' if parts[3][0]!='A' else 'B')+parts[3][1:]
- p.evaluate('(envelope)=>window.onGoogleReturn(envelope)','.'.join(parts));wait(p,'Google sign-in could not be verified');assert f.google_count==0
-def google_paste(p,f):
- envelope=browser_handoff(p,f);p.locator('#googleReturnLink').fill('https://evil.invalid/android-google/return.html#'+envelope);p.locator('#googleFinish').click();wait(p,'Paste the complete ProPulse');assert f.google_count==0
- p.locator('#googleReturnLink').fill(BASE+'/android-google/return.html#'+envelope);p.locator('#googleFinish').click();wait(p,'Find leads');assert f.google_count==1
+ state,token,_=native_login(p,f)
+ deliver(p,[state,'x.e30.x','']);wait(p,'Google sign-in could not be verified');assert f.google_count==0
+def google_missing(p,f):
+ state,_,_=native_login(p,f)
+ deliver(p,[state,'','missing']);wait(p,'Add a Google account');assert p.locator('#googleLogin').is_enabled()
 def google_cancel(p,f):
- envelope=browser_handoff(p,f);p.locator('#googleCancel').click();p.evaluate('(envelope)=>window.onGoogleReturn(envelope)',envelope);assert f.google_count==0;assert p.locator('#googleLogin').is_enabled()
+ result=native_login(p,f)
+ deliver(p,[result[0],'','cancelled']);deliver(p,result);assert f.google_count==0;assert p.locator('#googleLogin').is_enabled()
 def push_ui(p,f):
  p.evaluate('''()=>{Object.assign(window.ProPulseNative,{deliveryStatus(){return this.mode},mode:"server",alertDeviceId(){return "00000000-0000-4000-8000-000000000001"}})}''')
  p.locator('#email').fill('qa@example.invalid');p.locator('#password').fill('Test123456');p.locator('#login button[type=submit]').click();wait(p,'Find leads')
@@ -112,7 +93,7 @@ def alerts(p,f):
  p.locator('[data-tab=profile]').click();p.locator('#logout').click();wait(p,'Welcome back.');assert p.evaluate("window.ProPulseNative.owner") is None
 with sync_playwright() as pw:
  browser=pw.chromium.launch(headless=True,args=['--no-sandbox'],**({'executable_path':BROWSER} if BROWSER else {}))
- for name,fn in [('In-app professional signup and company proof',signup),('Signup proof retry after app restart',resume),('In-app forgot and reset password; reject foreign links',recovery),('Encrypted browser Google return and one-use state',google),('Google nonprofessional role rejection',google_admin),('Modified encrypted credential rejected',google_tamper),('Encrypted return link manual fallback and origin check',google_paste),('Cancelled attempt cannot sign in',google_cancel),('Native alert opt-in, opt-out and logout (mock bridge)',alerts),('Fallback, registration, self-test and disable',push_ui)]:
+ for name,fn in [('In-app professional signup and company proof',signup),('Signup proof retry after app restart',resume),('In-app forgot and reset password; reject foreign links',recovery),('Native Google callback and one-use state',google),('Google nonprofessional role rejection',google_admin),('Wrong nonce rejected',google_tamper),('Missing Google account',google_missing),('Cancelled attempt cannot sign in',google_cancel),('Native alert opt-in, opt-out and logout (mock bridge)',alerts),('Fallback, registration, self-test and disable',push_ui)]:
   c,p,f=new(browser)
   errors=[];p.on('pageerror',lambda e:errors.append(str(e)))
   try:fn(p,f);assert not errors,errors;print('PASS',name,flush=True)

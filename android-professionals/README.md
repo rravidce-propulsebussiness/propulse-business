@@ -1,12 +1,12 @@
-# ProPulse Professionals Android 6.0 — Firebase integration draft
+# ProPulse Professionals Android 6.1 — Firebase integration draft
 
 Professional-only Android lead marketplace using the existing production ProPulse API, existing marketplace accounts, and manual UPI/bank transfer/wallet payments. The package remains `online.propulsetechnologies.professionals`; sign releases with the same dedicated release key. No signing key, password, server credentials, or Firebase API config belong in this repository.
 
 ## Google sign-in
 
-Uses the **existing ProPulse Google web identity** and `/api/auth/google/config`, `/api/auth/google`, `/api/auth/signup` and session cookies — no duplicate Firebase Auth or Supabase account store and no new Android OAuth client. The app creates a random nonce and an ephemeral RSA-OAEP key pair. It opens a dedicated ProPulse HTTPS page in the system browser (not an embedded Google sign-in WebView). Google Identity Services returns a nonce-bound credential. The browser encrypts the credential using AES-GCM with a fresh key, wraps the AES key with the app's public key and returns only ciphertext through the verified HTTPS App Link. The app accepts only its active, unexpired nonce, decrypts, verifies the nonce claim, and submits the original credential to the existing ProPulse server for verification. No unencrypted credential is stored in a URL or browser storage. A manual encrypted return link is available if Android App Links are disabled. A lost app process requires restarting sign-in. The marketplace's verified professional role and account/proof rules continue to apply.
+Android Credential Manager opens Google's account picker directly. Configure an Android OAuth client for online.propulsetechnologies.professionals and the installed signing certificate SHA-1 in the same Google Cloud project as the web client returned by /api/auth/google/config. Register the Play signing certificate too if Play distributes the app. Keep GOOGLE_CLIENT_ID set to the web client ID.
 
-Deploy `frontend/public/android-google/*` and `frontend/public/.well-known/assetlinks.json` via the normal website frontend build. A dedicated Express route serves the well-known asset links JSON when the bundled frontend is enabled. Confirm the HTTPS routes return the correct static files without redirects, that existing Google client permits this website origin, and that no deployment CSP blocks Google Identity Services. Verify real Google account selection, callback and session on a signed handset before release.
+The app checks a one-use nonce and posts the ID token to /api/auth/google for server verification. New users continue through /api/auth/signup. Cancellation stays on the login screen. Google login requires no browser callback. Password reset still uses verified App Links.
 
 ## New lead alerts
 
@@ -23,4 +23,4 @@ Build the connected variant with JDK 17, Gradle 8.9, Android SDK and Build Tools
 - Run `python tests/release_e2e.py` and `python tests/auth_e2e.py` with Playwright and optionally CHROME_PATH. Google and Android controls are simulated. The checks do not create live transactions.
 - Compile ArrivalHistory.java and tests/ArrivalHistoryTest.java together and run online.propulsetechnologies.professionals.ArrivalHistoryTest with Java assertions enabled.
 - Run `node backend/scripts/check-android-push.js` and `node backend/scripts/check-android-scheduler.js` from the repo root. Database and FCM responses are simulated.
-- Live Firebase delivery, the Google browser handoff, company proof and a controlled manual approval require a deployed backend and handset verification. No automatic deployment is included.
+- Live Firebase delivery, native Google sign-in, company proof and a controlled manual approval require a deployed backend and handset verification. No automatic deployment is included.

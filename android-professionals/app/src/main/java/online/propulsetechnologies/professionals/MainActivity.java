@@ -9,6 +9,16 @@ import android.provider.OpenableColumns;
 import java.math.BigDecimal;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.CancellationSignal;
+import androidx.credentials.CredentialManager;
+import androidx.credentials.CredentialManagerCallback;
+import androidx.credentials.GetCredentialRequest;
+import androidx.credentials.GetCredentialResponse;
+import androidx.credentials.exceptions.GetCredentialException;
+import androidx.credentials.exceptions.GetCredentialCancellationException;
+import androidx.credentials.exceptions.NoCredentialException;
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption;
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
 import android.os.Handler;
 import android.os.Looper;
 import android.content.pm.PackageManager;
@@ -30,7 +40,7 @@ public final class MainActivity extends Activity {
     private boolean shuttingDown;
     private final Handler pollHandler=new Handler(Looper.getMainLooper());
     private final Runnable pollTask=new Runnable(){public void run(){if(DeviceAlerts.isEnabled(MainActivity.this)&&!DeviceAlerts.owner(MainActivity.this).isEmpty())DeviceAlerts.now(MainActivity.this);pollHandler.postDelayed(this,60000L);}};
-    private String resetToken, googleEnvelope;
+    private String resetToken;
     private boolean openLeads;
     private boolean pageLoaded;
     private static final int ALERT_PERMISSION=502;
@@ -164,15 +174,10 @@ public final class MainActivity extends Activity {
         if(u!=null&&appOrigin(u)&&"/reset-password".equals(u.getEncodedPath())&&u.getEncodedQuery()==null){
             String frag=u.getFragment();if(frag!=null&&frag.matches("token=[A-Fa-f0-9]{64}"))resetToken=frag.substring(6);
         }
-        if(u!=null&&appOrigin(u)&&"/android-google/return.html".equals(u.getEncodedPath())&&u.getEncodedQuery()==null){
-            String fragment=u.getEncodedFragment();
-            if(fragment!=null&&fragment.length()<=16000&&fragment.matches("[a-f0-9]{64}\\.[A-Za-z0-9_-]{342}\\.[A-Za-z0-9_-]{16}\\.[A-Za-z0-9_-]{20,15000}"))googleEnvelope=fragment;
-        }
         if("online.propulsetechnologies.professionals.OPEN_LEADS".equals(intent.getAction()))openLeads=true;
     }
     private void deliverAction(){if(!pageLoaded||!onAppPage())return;
         if(resetToken!=null){String token=resetToken;resetToken=null;web.evaluateJavascript("window.openPasswordReset&&window.openPasswordReset("+JSONObject.quote(token)+")",null);}
-        if(googleEnvelope!=null){String envelope=googleEnvelope;googleEnvelope=null;web.evaluateJavascript("window.onGoogleReturn&&window.onGoogleReturn("+JSONObject.quote(envelope)+")",null);}
         if(openLeads){openLeads=false;web.evaluateJavascript("window.openLeadAlerts&&window.openLeadAlerts()",null);}
     }
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);readAction(intent);deliverAction();}
@@ -192,12 +197,45 @@ public final class MainActivity extends Activity {
                     .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName())
                     .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,DeviceAlerts.CHANNEL));
         }reportAlertStatus();}});}
-        @JavascriptInterface public void launchGoogleBrowser(final String state,final String publicKey){runOnUiThread(new Runnable(){public void run(){
-            if(!onAppPage()||state==null||!state.matches("[a-f0-9]{64}")||publicKey==null||!publicKey.matches("[A-Za-z0-9_-]{350,450}"))return;
-            Uri url=Uri.parse("https://"+HOST+"/android-google/index.html#state="+state+"&key="+publicKey);
-            try{startActivity(new Intent(Intent.ACTION_VIEW,url).addCategory(Intent.CATEGORY_BROWSABLE));}
-            catch(Exception unavailable){if(onAppPage())web.evaluateJavascript("window.onGoogleBrowserError&&window.onGoogleBrowserError("+JSONObject.quote(state)+")",null);}
-        }});}
+        @JavascriptInterface public void pickGoogleAccount(String state,String clientId){
+            runOnUiThread(() -> startPicker(state,clientId));
+        }
+    }
+
+    private CancellationSignal picker;
+
+    private void startPicker(String state,String clientId){
+        if(!onAppPage() || state==null || !state.matches("[a-f0-9]{64}") || clientId==null ||
+                !clientId.matches("[A-Za-z0-9._-]+[.]apps[.]googleusercontent[.]com"))return;
+        if(picker!=null)picker.cancel();
+        final CancellationSignal signal=new CancellationSignal();
+        picker=signal;
+        try {
+            GetSignInWithGoogleOption option=new GetSignInWithGoogleOption.Builder(clientId)
+                    .setNonce(state).build();
+            GetCredentialRequest request=new GetCredentialRequest.Builder().addCredentialOption(option).build();
+            CredentialManager.create(this).getCredentialAsync(this,request,signal,
+                command -> runOnUiThread(command),
+                new CredentialManagerCallback<GetCredentialResponse,GetCredentialException>(){
+                    @Override public void onResult(GetCredentialResponse result){
+                        try {
+                            String token=GoogleIdTokenCredential.createFrom(result.getCredential().getData()).getIdToken();
+                            finishPicker(signal,state,token,"");
+                        } catch(Exception invalid){finishPicker(signal,state,"","failed");}
+                    }
+                    @Override public void onError(GetCredentialException error){
+                        finishPicker(signal,state,"",error instanceof GetCredentialCancellationException ?
+                            "cancelled" : error instanceof NoCredentialException ? "missing" : "failed");
+                    }
+                });
+        } catch(Exception unavailable){finishPicker(signal,state,"","failed");}
+    }
+
+    private void finishPicker(CancellationSignal signal,String state,String token,String error){
+        if(signal!=picker || signal.isCanceled() || !onAppPage())return;
+        picker=null;
+        web.evaluateJavascript("window.onNativeGoogle("+JSONObject.quote(state)+","+
+                JSONObject.quote(token)+","+JSONObject.quote(error)+")",null);
     }
     private void reportAlertStatus(){if(onAppPage())web.evaluateJavascript("window.onAlertStatus&&window.onAlertStatus("+JSONObject.quote(DeviceAlerts.isEnabled(this)?"enabled":DeviceAlerts.isRequested(this)?"permission_required":"disabled")+")",null);}
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==ALERT_PERMISSION){if(DeviceAlerts.permitted(this))DeviceAlerts.enable(this,true);reportAlertStatus();}}
@@ -231,5 +269,5 @@ public final class MainActivity extends Activity {
             @Override public void onReceiveValue(String r){if(!"true".equals(r)){if(web!=null&&web.canGoBack())web.goBack();else finish();}}
         });
     }
-    @Override public void onDestroy(){pollHandler.removeCallbacks(pollTask);shuttingDown=true;if(fileCallback!=null){fileCallback.onReceiveValue(null);fileCallback=null;}if(web!=null){web.destroy();web=null;}super.onDestroy();}
+    @Override public void onDestroy(){if(picker!=null)picker.cancel();pollHandler.removeCallbacks(pollTask);shuttingDown=true;if(fileCallback!=null){fileCallback.onReceiveValue(null);fileCallback=null;}if(web!=null){web.destroy();web=null;}super.onDestroy();}
 }

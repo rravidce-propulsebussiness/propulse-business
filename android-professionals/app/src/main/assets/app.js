@@ -297,39 +297,29 @@ async function showSignup(google=null,seed={}){const gen=authStart('signup');mai
 }
 async function companyProofPayload(file){if(!file||!['application/pdf','image/jpeg','image/png'].includes(file.type))throw new Error('Choose a PDF, JPG or PNG company proof.');return {name:file.name.slice(0,200),type:file.type,size:file.size,data:await readProof(file)}}
 function showProofCompletion(u,msg=''){const gen=authStart('proof');user=u;main.innerHTML=authCard('Finish account registration',msg||'Upload your company proof to continue.','<form id="proofForm"><label class="label" for="companyProof">Company proof (PDF, JPG or PNG)</label><input id="companyProof" type="file" accept="application/pdf,image/jpeg,image/png" required><div id="signupError"></div><button class="primary accent" type="submit">Upload company proof</button></form><button id="proofLogout" class="link">Sign out</button>');$('proofLogout').onclick=async()=>{try{await api('/auth/logout','POST');resetSession()}catch(e){authError('signupError',e)}};$('proofForm').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{const proof=await companyProofPayload($('companyProof').files[0]);await api('/auth/company-proofs','POST',{documents:[proof]});if(gen!==authGeneration)return;localSet(companyProofKey(u.id),null);localSet(proofEmailKey(u.email),null);await acceptUser(u)}catch(err){if(gen===authGeneration)authError('signupError',err)}finally{b.disabled=false}}}
-const googleEncode=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const googleDecode=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
 const googlePayload=t=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(googleDecode(t.split('.')[1])));
 function googleReset(message=''){googleAttempt=null;const b=$('googleLogin');if(b)b.disabled=false;$('login')?.querySelector('button[type=submit]')?.removeAttribute('disabled');if($('forgotPassword'))$('forgotPassword').disabled=false;if($('createAccount'))$('createAccount').disabled=false;if($('loginError'))$('loginError').innerHTML=message?errorBox(new Error(message)):'';}
 async function startGoogle(){
  const gen=authGeneration,b=$('googleLogin');if(!b||googleAttempt)return;b.disabled=true;$('loginError').innerHTML='';
  try{
-  if(!nativeBridge()?.launchGoogleBrowser||!crypto.subtle)throw new Error('Google sign-in requires the installed Android app and an updated Android System WebView.');
+  if(!nativeBridge()?.pickGoogleAccount||!window.crypto?.getRandomValues)throw new Error('Google sign-in requires the installed Android app and an updated Android System WebView.');
   $('login').querySelector('button[type=submit]').disabled=true;$('forgotPassword').disabled=true;$('createAccount').disabled=true;
   const config=await api('/auth/google/config');if(gen!==authGeneration)return;
   if(!/^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/.test(config.clientId||''))throw new Error('Google sign-in is not configured on ProPulse.');
   const state=Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');
-  const pair=await crypto.subtle.generateKey({name:'RSA-OAEP',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},false,['encrypt','decrypt']);
-  const publicKey=googleEncode(await crypto.subtle.exportKey('spki',pair.publicKey));if(gen!==authGeneration)return;
-  googleAttempt={state,gen,privateKey:pair.privateKey,expires:Date.now()+300000};
-  $('loginError').innerHTML='<p class="note">Complete Google sign-in in your browser, then select Return to ProPulse. If needed, paste the encrypted return link below.</p><input id="googleReturnLink" type="url" placeholder="Paste encrypted return link" autocomplete="off"><div class="row"><button class="secondary smallbtn" type="button" id="googleFinish">Finish sign-in</button><button class="link" type="button" id="googleCancel">Cancel</button></div>';
-  $('googleFinish').onclick=()=>{try{const u=new URL($('googleReturnLink').value.trim());if(u.origin!=='https://propulsetechnologies.online'||u.pathname!=='/android-google/return.html'||u.search)throw new Error();window.onGoogleReturn(u.hash.slice(1));}catch{toast('Paste the complete ProPulse encrypted return link.')}};
-  $('googleCancel').onclick=()=>googleReset();
-  nativeBridge().launchGoogleBrowser(state,publicKey);
+  googleAttempt={state,gen};
+  nativeBridge().pickGoogleAccount(state,config.clientId);
   setTimeout(()=>{if(googleAttempt?.state===state)googleReset('Google sign-in expired. Please try again.')},300000)
  }catch(e){if(gen===authGeneration)googleReset(e.message)}
 }
-window.onGoogleBrowserError=state=>{if(googleAttempt?.state===state)googleReset('Unable to open a browser. Install or update Chrome and try again.')};
-window.onGoogleReturn=async envelope=>{
- const a=googleAttempt;if(!a||a.gen!==authGeneration||typeof envelope!=='string'||envelope.length>16000)return;
- const parts=envelope.split('.');if(parts.length!==4||parts[0]!==a.state||a.expires<Date.now()||a.processing||!/^[\w-]{342}$/.test(parts[1])||!/^[\w-]{16}$/.test(parts[2])||!/^[\w-]{20,15000}$/.test(parts[3]))return;
- a.processing=true;let credential;
+window.onNativeGoogle=async (state,credential,error)=>{
+ const a=googleAttempt;
+ if(!a||a.gen!==authGeneration||state!==a.state)return;
+ googleAttempt=null;
+ if(error)return googleReset(error==='cancelled'?'':error==='missing'?'Add a Google account to this phone and try again.':'Google sign-in failed. Check Google Play services or sign in with email.');
  try{
-  const raw=await crypto.subtle.decrypt({name:'RSA-OAEP'},a.privateKey,googleDecode(parts[1]));
-  const aes=await crypto.subtle.importKey('raw',raw,{name:'AES-GCM'},false,['decrypt']);
-  const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:googleDecode(parts[2]),additionalData:new TextEncoder().encode('propulse-professionals-google-v1:'+a.state)},aes,googleDecode(parts[3]));
-  credential=new TextDecoder('utf-8',{fatal:true}).decode(bytes);if(credential.length>10000||!/^[-\w]+\.[-\w]+\.[-\w]+$/.test(credential)||googlePayload(credential).nonce!==a.state)throw new Error('Invalid sign-in response');
-  if(googleAttempt!==a||authGeneration!==a.gen)return;googleAttempt=null;
+  if(typeof credential!=='string'||credential.length>10000||!/^[-\w]+\.[-\w]+\.[-\w]+$/.test(credential)||googlePayload(credential).nonce!==a.state)throw new Error('Invalid sign-in response');
   $('loginError').innerHTML='<p class="note">Verifying your Google account…</p>';
   const d=await api('/auth/google','POST',{credential,remember:$('remember')?.checked!==false});if(authGeneration!==a.gen)return;await acceptUser(d.user);
  }catch(e){
