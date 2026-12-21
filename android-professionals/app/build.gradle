@@ -1,0 +1,34 @@
+plugins { id 'com.android.application' }
+android {
+ namespace 'online.propulsetechnologies.professionals'
+ compileSdk 35
+ sourceSets { main.assets.srcDirs = ['src/main/nativeAssets'] }
+ buildToolsVersion '35.0.0'
+ defaultConfig {
+   applicationId 'online.propulsetechnologies.professionals'
+   minSdk 26
+   targetSdk 35
+   versionCode 8
+   versionName '6.2'
+ }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+ flavorDimensions "delivery"
+ productFlavors {
+  basic { dimension "delivery" }
+  connected { dimension "delivery" }
+ }
+ buildTypes {
+  release {
+   debuggable false
+   minifyEnabled false
+  }
+ }
+}
+
+dependencies {
+ implementation 'androidx.webkit:webkit:1.12.1'
+ implementation 'androidx.credentials:credentials:1.3.0'
+ implementation 'androidx.credentials:credentials-play-services-auth:1.3.0'
+ implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'
+ connectedImplementation 'com.google.firebase:firebase-messaging:24.1.0'
+}
