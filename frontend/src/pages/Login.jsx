@@ -46,6 +46,10 @@ function Login() {
   const validOAuthReturn = getOAuthReturnPath(location.search)
   const homeHref = getLoginHomeHref(location.search)
   const businessOsConnection = Boolean(validOAuthReturn)
+  // Android installs this bridge before page scripts; ordinary mobile browsers
+  // keep the website's home navigation.
+  const nativeAndroid = typeof window !== 'undefined' && typeof window.ProPulseAndroid?.postMessage === 'function'
+  const BrandTag = nativeAndroid ? 'div' : 'a'
 
   const finishLogin = useCallback(async (result) => {
     saveSession(result)
@@ -103,13 +107,15 @@ function Login() {
   return (
     <div className="auth-page login-premium">
       <header className="login-topbar">
-        <a className="login-topbar-brand" href={homeHref} aria-label={businessOsConnection ? 'Business OS home' : 'ProPulse Business home'}>
+        <BrandTag className="login-topbar-brand" href={nativeAndroid ? undefined : homeHref} aria-label={nativeAndroid ? undefined : businessOsConnection ? 'Business OS home' : 'ProPulse Business home'}>
           <span className="login-topbar-logo"><img src="/brand/propulse-logo.png" alt="" /></span>
           <span className="login-topbar-wordmark"><strong>ProPulse</strong><small>BUSINESS TECHNOLOGIES</small></span>
-        </a>
-        <a className="login-back-home" href={homeHref}>
-          <span aria-hidden="true">←</span> {businessOsConnection ? 'Back to Business OS' : 'Back to Home'}
-        </a>
+        </BrandTag>
+        {!nativeAndroid && (
+          <a className="login-back-home" href={homeHref}>
+            <span aria-hidden="true">←</span> {businessOsConnection ? 'Back to Business OS' : 'Back to Home'}
+          </a>
+        )}
       </header>
 
       <main className="auth-card-wrap login-premium-card-wrap">

@@ -1,6 +1,14 @@
-# ProPulse Professionals Android 7.0.3 direct release
+# ProPulse Professionals Android 7.0.4 direct release
 
 Run `npm ci` in ../frontend before the Gradle build. The bundleReact task compiles the same React routes into generated APK assets. It does not replace website dist. Android System WebView 110 or newer is required. LocalSite maps top-level routes to the packaged index under the canonical HTTPS origin. API calls and protected media still need the server. The production website and SEO build remain independent.
+
+## 7.0.4 login correction
+
+Version 7.0.4 (version code 14) keeps the permanent signing identity introduced in 7.0.3. It can update the permanent-key 7.0.3 APK without uninstalling. Inside the installed Android app, the login logo is static branding and the Back to Home link is omitted. Browser login navigation keeps its existing destinations.
+
+Native Google sign-in reports fixed error categories and restores its button for a fresh manual attempt. Raw provider messages, account details and token contents are not shown. Cancellation, interruption, unavailable providers, invalid configuration and unverified responses no longer collapse into one silent or generic failure. Origin, nonce, state and backend credential verification remain in place. Run `node --test android-professionals/tests/google-signin.test.cjs android-professionals/tests/startup.test.cjs` from the repository root for the bridge regressions.
+
+This error-handling correction does not register the release certificate with Google. Before marking native Google login verified, configure an Android OAuth client for `online.propulsetechnologies.professionals` and certificate SHA-1 `14:5F:08:DD:5E:23:15:B3:19:65:81:22:6E:D1:33:6E:60:57:18:08` in the same Google project as the server's web client (`1061135132590`), then test on a phone. At preparation time the Cloud Console returned HTTP 403, so that configuration and device check remained pending.
 
 ## Offline policy
 

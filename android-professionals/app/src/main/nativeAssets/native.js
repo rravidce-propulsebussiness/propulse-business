@@ -42,6 +42,17 @@
   // Retry until Android confirms that the rendered frame dismissed its cover.
   setInterval(checkPage,1000);
   let auth, pending;
+  const googleErrors = {
+    cancelled: 'Google sign-in was cancelled. Tap Continue with Google to try again. (G-CANCELLED)',
+    missing: 'Google did not return a sign-in result. Try another account or use email sign-in. (G-NO-CREDENTIAL)',
+    interrupted: 'Google sign-in was interrupted. Tap Continue with Google to try again. (G-INTERRUPTED)',
+    unavailable: 'Google Play services is unavailable. Enable or update it, then try again. (G-PROVIDER)',
+    unsupported: 'Google sign-in is unavailable on this device. Update Google Play services or use email sign-in. (G-UNSUPPORTED)',
+    configuration: 'Google sign-in is not configured for this app version. Use email sign-in for now. (G-CONFIG)',
+    invalid_response: 'Google’s sign-in response could not be verified. Please try again. (G-RESPONSE)',
+    failed: 'Google sign-in could not finish. Try again or use email sign-in. (G-UNKNOWN)',
+  };
+  const googleFailure = code => Object.hasOwn(googleErrors, code) ? googleErrors[code] : googleErrors.failed;
   function finish(message) {
     if (!pending) return;
     clearTimeout(pending.timer);
@@ -55,12 +66,13 @@
     if (response.request) { window.ppReply?.(response); return; }
     const { state, token, error } = response;
     if (!pending || pending.state !== state) return;
-    if (!pending.button.isConnected || pending.url !== location.href || error === 'cancelled') return finish('');
+    if (!pending.button.isConnected || pending.url !== location.href) return finish('');
+    if (error) return finish(googleFailure(error));
     try {
       const claims = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
       if (claims.nonce !== state) throw Error();
     } catch {
-      return finish(error === 'missing' ? 'Add a Google account to this phone.' : 'Google sign-in failed. Please try again.');
+      return finish(googleErrors.invalid_response);
     }
     const callback = pending.callback;
     finish('');
@@ -78,6 +90,7 @@
       button.innerHTML = '<b style="color:#4285f4;font-size:18px;margin-right:12px">G</b>Continue with Google';
       const status = document.createElement('div');
       status.setAttribute('role','status');
+      status.setAttribute('aria-live','polite');
       button.onclick = () => {
         if (pending && !pending.button.isConnected) finish('');
         if (pending || !auth) return;
@@ -85,7 +98,7 @@
         button.disabled = true;
         status.textContent = '';
         pending = {state, button, status, callback:auth.callback, url:location.href,
-          timer:setTimeout(()=>finish('Sign-in expired. Please try again.'),300000)};
+          timer:setTimeout(()=>finish('Google sign-in timed out. Please try again. (G-TIMEOUT)'),300000)};
         send({action:'google', state, clientId:auth.client_id});
       };
       slot.replaceChildren(button,status);
@@ -112,7 +125,7 @@
       btn.textContent='Check for updates';
       btn.style.cssText='display:flex;align-items:center;justify-content:center;gap:10px;box-sizing:border-box;width:100%;flex:none;min-height:44px;margin:6px 0;padding:9px 12px;border:1px solid #c1d5e3;border-radius:12px;background:#eff7fc;color:#123c55;font:600 14px system-ui;cursor:pointer';
       const version=document.createElement('small');
-      version.textContent='v7.0.3';
+      version.textContent='v7.0.4';
       version.style.cssText='font:500 12px system-ui;color:#426881';
       btn.append(version);
       btn.onclick=event=>{

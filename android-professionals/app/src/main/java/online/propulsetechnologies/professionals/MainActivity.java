@@ -16,6 +16,9 @@ import androidx.credentials.GetCredentialRequest;
 import androidx.credentials.GetCredentialResponse;
 import androidx.credentials.exceptions.GetCredentialException;
 import androidx.credentials.exceptions.GetCredentialCancellationException;
+import androidx.credentials.exceptions.GetCredentialInterruptedException;
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException;
+import androidx.credentials.exceptions.GetCredentialUnsupportedException;
 import androidx.credentials.exceptions.NoCredentialException;
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption;
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
@@ -340,11 +343,13 @@ public final class MainActivity extends Activity {
     private CancellationSignal picker;
 
     private void startPicker(String state,String clientId){
-        if(!onAppPage() || state==null || !state.matches("[a-f0-9]{64}") || clientId==null ||
-                !clientId.matches("1061135132590-[A-Za-z0-9_-]+[.]apps[.]googleusercontent[.]com"))return;
+        if(!onAppPage() || state==null || !state.matches("[a-f0-9]{64}"))return;
         if(picker!=null)picker.cancel();
         final CancellationSignal signal=new CancellationSignal();
         picker=signal;
+        if(clientId==null || !clientId.matches("1061135132590-[A-Za-z0-9_-]+[.]apps[.]googleusercontent[.]com")){
+            finishPicker(signal,state,"","configuration");return;
+        }
         try {
             GetSignInWithGoogleOption option=new GetSignInWithGoogleOption.Builder(clientId)
                     .setNonce(state).build();
@@ -356,14 +361,24 @@ public final class MainActivity extends Activity {
                         try {
                             String token=GoogleIdTokenCredential.createFrom(result.getCredential().getData()).getIdToken();
                             finishPicker(signal,state,token,"");
-                        } catch(Exception invalid){finishPicker(signal,state,"","failed");}
+                        } catch(Exception invalid){finishPicker(signal,state,"","invalid_response");}
                     }
                     @Override public void onError(GetCredentialException error){
-                        finishPicker(signal,state,"",error instanceof GetCredentialCancellationException ?
-                            "cancelled" : error instanceof NoCredentialException ? "missing" : "failed");
+                        finishPicker(signal,state,"",googleFailureCode(error));
                     }
                 });
         } catch(Exception unavailable){finishPicker(signal,state,"","failed");}
+    }
+
+    private static String googleFailureCode(GetCredentialException error){
+        // Only fixed, non-sensitive codes cross the bridge. Provider exception
+        // messages can contain account details and must not appear in the UI.
+        if(error instanceof GetCredentialCancellationException)return "cancelled";
+        if(error instanceof NoCredentialException)return "missing";
+        if(error instanceof GetCredentialInterruptedException)return "interrupted";
+        if(error instanceof GetCredentialProviderConfigurationException)return "unavailable";
+        if(error instanceof GetCredentialUnsupportedException)return "unsupported";
+        return "failed";
     }
 
     private void finishPicker(CancellationSignal signal,String state,String token,String error){

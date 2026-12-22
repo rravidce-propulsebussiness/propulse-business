@@ -1,7 +1,7 @@
 name: ProPulse Professionals Android build
 on:
   push:
-    branches: [release/professionals-7.0.3-permanent-key]
+    branches: [fix/professionals-7.0.4-login]
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,14 +23,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: node --test android-professionals/tests/startup.test.cjs
+      - run: node --test android-professionals/tests/startup.test.cjs android-professionals/tests/google-signin.test.cjs
       - run: npm ci
         working-directory: frontend
       - run: gradle --no-daemon :app:assembleConnectedRelease
         working-directory: android-professionals
       - uses: actions/upload-artifact@v4
         with:
-          name: ProPulse-7.0.3-unsigned-for-signing
+          name: ProPulse-7.0.4-unsigned-for-signing
           path: android-professionals/app/build/outputs/apk/connected/release/*unsigned.apk
           if-no-files-found: error
           retention-days: 14
