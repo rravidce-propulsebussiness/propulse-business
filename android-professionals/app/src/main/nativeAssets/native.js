@@ -30,6 +30,7 @@
     pending = null;
   }
   bridge.onmessage = event => {
+    if(JSON.parse(event.data).request){window.ppReply?.(JSON.parse(event.data));return;}
     const { state, token, error } = JSON.parse(event.data);
     if (!pending || pending.state !== state) return;
     if (!pending.button.isConnected || pending.url !== location.href || error === 'cancelled') return finish('');
@@ -67,21 +68,5 @@
       };
       slot.replaceChildren(button,status);
     }
-  };
-  // Keep lead alerts tied to the active professional only.
-  const original = window.fetch.bind(window);
-  let generation = 0;
-  window.fetch = async (...args) => {
-    const url = new URL(args[0]?.url || args[0],location.href);
-    if (url.origin !== location.origin || !/^\/api\/auth\/(login|google|signup|session|logout)$/.test(url.pathname)) return original(...args);
-    const id = ++generation;
-    if (url.pathname.endsWith('/logout')) send({action:'owner',id:''});
-    const response = await original(...args);
-    if (response.ok) response.clone().json().then(data=>{
-      if (generation !== id) return;
-      const user = data.user;
-      send({action:'owner',id:user?.role === 'business' ? String(user.id) : ''});
-    }).catch(()=>{});
-    return response;
   };
 })();

@@ -1,5 +1,5 @@
 import BootLoader from '../components/BootLoader'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useRef } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { authRequest, saveSession, getUser } from '../utils/auth'
 import UserHeader from '../components/UserHeader'
@@ -166,6 +166,7 @@ export default function Profile(){
   const [saving,setSaving]=useState(false)
   const [message,setMessage]=useState('')
   const [error,setError]=useState('')
+  const draftBase=useRef(null)
   const [savedSnapshot,setSavedSnapshot]=useState(null)
 
   useEffect(()=>{
@@ -183,7 +184,11 @@ export default function Profile(){
         const loadedProjects=(profile.projects||[]).map(mapProject)
         const originalPlans=(profile.service_plans||[]).map(mapPlan)
         const loadedPlans=resolveProfilePackages(originalPlans,getPreferredPackageIndustry(loadedServices,industryData))
-        setForm(loadedForm)
+        draftBase.current=loadedForm
+        const draft=await window.ppLocal?.getDraft('profile').catch(()=>null)
+        const same=draft&&JSON.stringify(draft.base)===JSON.stringify(loadedForm)
+        setForm(same?draft.form:loadedForm)
+        if(draft)setMessage(same?'Local draft restored. Save online to publish.':'Profile changed since this draft. Editing will replace the local draft.')
         setIndustries(industryData);setServices(serviceData);setSubservices(subserviceData);setStates(stateData);setCities(cityData)
         setServiceSelections(loadedServices)
         setLocationSelections(loadedLocations)
@@ -245,7 +250,12 @@ export default function Profile(){
   function planKey(item){return item.id?'plan-'+item.id:'draft-'+item._draftKey}
   function revealProjectError(index,message){setExpandedProject(projectKey(projects[index]));openCard('projects');setError(message)}
   function revealPlanError(index,message){setExpandedPlan(planKey(plans[index]));openCard('packages','plans');setError(message)}
-  function update(field,value){setForm(x=>({...x,[field]:value}));setMessage('')}
+  function update(field,value){
+    const next={...form,[field]:value}
+    setForm(next);setMessage('')
+    window.ppLocal?.saveDraft('profile',{base:draftBase.current,form:next})
+      .catch(()=>setMessage('Local draft unavailable. Keep this screen open until you save.'))
+  }
   function updateService(index,field,value){
     if(field==='serviceId'&&value&&serviceSelections.some((item,i)=>
       i!==index&&String(item.industryId)===String(serviceSelections[index]?.industryId)&&
@@ -604,6 +614,8 @@ export default function Profile(){
         const index=plans.findIndex(item=>planKey(item)===current)
         return index>=0&&updatedPlans[index]?planKey(updatedPlans[index]):current
       })
+      draftBase.current=form
+      window.ppLocal?.discard('profile').catch(()=>setMessage('Saved online. Local draft cleanup failed.'))
       setMessage('Business and public listing saved together. Your services are now shown in the saved list.')
       return true
     }catch(err){playSound('warning');setError(err.message);return false}finally{setSaving(false)}

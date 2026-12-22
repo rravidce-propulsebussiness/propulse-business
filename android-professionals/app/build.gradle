@@ -2,14 +2,14 @@ plugins { id 'com.android.application' }
 android {
  namespace 'online.propulsetechnologies.professionals'
  compileSdk 35
- sourceSets { main.assets.srcDirs = ['src/main/nativeAssets'] }
+ sourceSets { main.assets.srcDirs = ['src/main/nativeAssets','build/generated/local'] }
  buildToolsVersion '35.0.0'
  defaultConfig {
    applicationId 'online.propulsetechnologies.professionals'
    minSdk 26
    targetSdk 35
-   versionCode 9
-   versionName '6.3'
+   versionCode 12
+   versionName '7.0.2'
  }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
  flavorDimensions "delivery"
@@ -32,3 +32,22 @@ dependencies {
  implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'
  connectedImplementation 'com.google.firebase:firebase-messaging:24.1.0'
 }
+
+def bundleReact = tasks.register('bundleReact', Exec) {
+  workingDir '../../frontend'
+  inputs.files(fileTree('../../frontend/src'),fileTree('../../frontend/public'),
+      '../../frontend/index.html','../../frontend/vite.config.js','../../frontend/vite.android.js',
+      '../../frontend/package.json','../../frontend/package-lock.json')
+  outputs.dir(layout.buildDirectory.dir('generated/local/web'))
+  commandLine 'npm','run','build:android'
+  doLast {
+    // Distribution files are served by Hostinger, never recursively packaged.
+    def web = project.layout.buildDirectory.dir('generated/local/web').get().asFile
+    project.delete(new File(web,'android-releases'))
+    if (!new File(web,'index.html').isFile() ||
+        !project.fileTree(web).matching { include '**/*.apk','**/*.aab','**/*.p12','**/*.jks','**/*.keystore','**/*.pem','**/*.map' }.isEmpty()) {
+      throw new GradleException('Invalid packaged Android web assets')
+    }
+  }
+}
+tasks.named('preBuild').configure { dependsOn bundleReact }

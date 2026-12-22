@@ -79,6 +79,9 @@ function idempotency(scope, options = {}) {
       if (!KEY_PATTERN.test(key)) return res.status(400).json({ error: 'Idempotency-Key must be 8-128 URL-safe characters', code: 'IDEMPOTENCY_KEY_INVALID' });
       if (!req.user?.id) return res.status(401).json({ error: 'Authentication required' });
 
+      const owner=req.get('X-ProPulse-Owner');
+      if(owner&&owner!==req.user.role+':'+req.user.id)return res.status(409).json({error:'Account changed. Sign in again.'});
+
       await cleanupExpired().catch(error => console.error('Idempotency cleanup failed:', error.message));
       const hash = requestHash(req, scope);
       const claim = await claimKey({ userId: req.user.id, scope, key, hash, processingTtlMinutes });

@@ -9,6 +9,29 @@ import './Notifications.css';
 const CATEGORY_LABELS={all:'All',payment:'Payments',wallet:'Wallet',lead:'Leads',membership:'Membership',payout:'Payouts',security:'Security',system:'System',sheet:'Google Sheets'};
 const fmt=value=>value?new Date(value).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'}):'—';
 
+function PhoneSettings(){
+  const local=window.ppLocal
+  const [enabled,setEnabled]=useState(()=>local.enabled())
+  const [error,setError]=useState('')
+  async function toggle(){
+    try{await local.toggle(!enabled);setEnabled(!enabled);setError('')}
+    catch{setError('Could not change automatic sync. Sign in again.')}
+  }
+  return <section className="notifications-hero-actions" aria-label="On this phone">
+    <button onClick={()=>local.control('updates')}>Check for updates</button>
+    <button onClick={()=>local.control('notificationSettings')}>Phone settings</button>
+    {getUser()?.role==='business'&&<>
+      <button onClick={()=>local.control('testPhone')}>Enable and test lead alerts</button>
+      <button onClick={()=>local.control('disableAlerts')}>Disable lead alerts</button>
+    </>}
+    {['business','lead_partner'].includes(getUser()?.role)&&<>
+      <label><input type="checkbox" checked={enabled} onChange={toggle}/>Sync notifications automatically</label>
+      <button onClick={()=>local.sync(true)}>Sync now</button>
+    </>}
+    {error&&<span role="alert">{error}</span>}
+  </section>
+}
+
 function NotificationContent(){
   const [data,setData]=useState({items:[],unread:0,total:0,page:1,pages:1});
   const [category,setCategory]=useState('all');
@@ -48,6 +71,7 @@ function NotificationContent(){
   };
 
   return <div className="notifications-center">
+    {window.ppLocal&&<PhoneSettings/>}
     <header className="notifications-hero"><div><span>ACCOUNT UPDATES</span><h1>Notifications</h1><p>Payments, wallet activity, lead access, memberships, payouts, security and sync alerts in one place.</p></div><div className="notifications-hero-actions"><button onClick={markAll} disabled={!data.unread}>Mark all read</button><label><input type="checkbox" checked={Boolean(prefs.email_enabled)} onChange={toggleEmail}/><span>Email notifications</span></label></div></header>
     {message&&<div className="notifications-message">{message}<button onClick={()=>setMessage('')}>×</button></div>}
     <section className="notifications-summary"><article><span>Unread</span><strong>{data.unread||0}</strong><small>Needs your attention</small></article><article><span>Matching</span><strong>{data.total||0}</strong><small>Current filters</small></article><article><span>Email</span><strong>{prefs.email_enabled?'ON':'OFF'}</strong><small>Transactional delivery</small></article></section>

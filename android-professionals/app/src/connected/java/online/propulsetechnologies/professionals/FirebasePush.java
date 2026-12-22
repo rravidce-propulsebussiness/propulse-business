@@ -132,11 +132,12 @@ public final class FirebasePush extends FirebaseMessagingService {
         try{if(!install.isEmpty())call("/remove",session,new JSONObject().put("deviceId",install));}catch(Exception ignored){}
     }
     public static synchronized void disable(Context c){
+        String session=cookie();
         attemptedAt=0;
         SharedPreferences p=prefs(c);String install=p.getString("install","");
         p.edit().remove("registeredAt").remove("registeredOwner").remove("status").remove("install").apply();
         EXEC.execute(()->{
-            try{remove(cookie(),install);}catch(Exception ignored){}
+            try{remove(session,install);}catch(Exception ignored){}
             try{
                 FirebaseMessaging f=FirebaseMessaging.getInstance();
                 f.setAutoInitEnabled(false);Tasks.await(f.deleteToken(),15,TimeUnit.SECONDS);

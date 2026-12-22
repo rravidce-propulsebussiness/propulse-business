@@ -120,6 +120,21 @@ export default function LeadsV2() {
   const [search, setSearch] = useState('')
   const [industryFilter, setIndustryFilter] = useState('')
   const [cityFilter, setCityFilter] = useState('')
+  const [restored,setRestored]=useState(!window.ppLocal)
+  useEffect(()=>{
+    if(!window.ppLocal)return
+    let active=true
+    window.ppLocal.getDraft('lead-filters').then(saved=>{
+      if(!active||!saved||window.location.search)return
+      setSearch(saved.search);setCityFilter(saved.cityFilter);setIndustryFilter(saved.industryFilter)
+    }).catch(()=>{}).finally(()=>{if(active)setRestored(true)})
+    return ()=>{active=false}
+  },[])
+  useEffect(()=>{
+    if(!restored||!window.ppLocal)return
+    const timer=setTimeout(()=>window.ppLocal.saveDraft('lead-filters',{search,industryFilter,cityFilter}).catch(()=>{}),350)
+    return ()=>clearTimeout(timer)
+  },[restored,search,industryFilter,cityFilter])
   const [filterCatalog, setFilterCatalog] = useState({ industries: [], cities: [] })
   const [page, setPage] = useState(1)
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, hasNext: false, hasPrevious: false })
@@ -210,7 +225,12 @@ export default function LeadsV2() {
           ...(terms ? { search: terms } : {}),
           ...(industryFilter ? { industryId: industryFilter } : {}),
           ...(cityFilter ? { cityId: cityFilter } : {})
-        }, token)
+        }, token, saved=>{
+          if(!live)return
+          setLeads(Array.isArray(saved)?saved:saved.items||[])
+          if(saved.pagination)setPagination(saved.pagination)
+          setLoading(false)
+        })
         if (live) {
           if (d?.degraded && d?.unavailable) {
             setMarketplaceUnavailable(true)
@@ -226,7 +246,7 @@ export default function LeadsV2() {
         }
       } catch (e) { if (live) { setMarketplaceUnavailable(false); setError(e.message) } }
       finally { if (live) setLoading(false) }
-    }, 250)
+    }, window.ppLocal&&!search?0:250)
     return () => { live = false; clearTimeout(timer) }
   }, [token, page, search, category, industryFilter, cityFilter])
 
@@ -247,6 +267,7 @@ export default function LeadsV2() {
   const filterOptions = filterCatalog
 
   const openBuyModal = (lead) => {
+    if(lead._savedOnly){setNotice('Refresh online for current availability and pricing.');return}
     if (!logged) { navigate('/login'); return }
     if (!lead.pricing?.shares?.length) { setError('Pricing is not available for this lead.'); return }
     setError(''); setNotice(''); setPaymentError(''); setCouponCode(''); setCouponStatus(''); setCouponError(''); setCouponDiscount(0); setCouponFinalAmount(null); setCouponReward(null); setPublicLeadOffers([]); setUseWallet(true); setWalletBalance(0); setPaymentProof(null); setBuyModal(lead)
@@ -462,14 +483,14 @@ export default function LeadsV2() {
               {hasValue(location) && <div><span>⌖</span><b>{location}</b></div>}
               {hasValue(property) && <div><span>⌂</span><b>{property}</b></div>}
               {hasValue(budgetDisplay) && <div><span>₹</span><b>{String(budgetDisplay).replace(/^₹\s?/, '')}</b></div>}
-              <div><span>◉</span><b>Purchased {purchasedBuyers}/{buyerCapacity}</b></div>
+              <div><span>◉</span><b>{lead._savedOnly?'Saved listing · Availability unverified':`Purchased ${purchasedBuyers}/${buyerCapacity}`}</b></div>
             </div>
             <div className="lv2-card-price">
               <div><small>LEAD PRICE</small><strong>{cardLeadPrice > 0 ? money(cardLeadPrice) : 'Price unavailable'}</strong></div>
               {logged && isPro && cardNormalPrice > cardProPrice && cardProPrice > 0 && <em>You save {money(cardNormalPrice-cardProPrice)}</em>}
             </div>
             <div className="lv2-contact"><span>Contact Details (Masked)</span><div>{hasValue(lead.customer_phone) && <b>⌕ &nbsp; {maskContact(lead.customer_phone)}</b>}{hasValue(workPhone) && <b>⌖ &nbsp; Work {workPhone}</b>}{hasValue(lead.customer_email) && <b>✉ &nbsp; {maskContact(lead.customer_email)}</b>}{!hasValue(lead.customer_phone) && !hasValue(workPhone) && !hasValue(lead.customer_email) && <b>Contact available after purchase</b>}</div></div>
-            <div className="lv2-card-actions"><button type="button" className="lv2-details-link" onClick={() => setExpanded(open ? null : lead.id)}>{open ? 'Hide Full Details' : 'View Full Details'} <b>→</b></button><button type="button" className="lv2-buy" onClick={() => openBuyModal(lead)} disabled={!shares.length}>{claimed ? 'Purchased' : '🛒  Buy Lead'}</button></div>
+            <div className="lv2-card-actions"><button type="button" className="lv2-details-link" onClick={() => setExpanded(open ? null : lead.id)}>{open ? 'Hide Full Details' : 'View Full Details'} <b>→</b></button><button type="button" className="lv2-buy" onClick={() => openBuyModal(lead)} disabled={lead._savedOnly||!shares.length}>{lead._savedOnly?'Check online':claimed ? 'Purchased' : '🛒  Buy Lead'}</button></div>
             {open && <div className="lv2-details"><div className="lv2-details-head"><h3>Lead details</h3><span>{claimed ? 'Access granted' : 'Verified opportunity'}</span></div><div className="lv2-detail-grid">{[['Industry', lead.industry_name], ['Service', lead.service_name], ['Subservice', lead.subservice_name], ['Location', location], ['PIN code', lead.pincode], ['Property type', property], ['Budget', budgetDisplay], ['Timeline', timeline], ['Lead price', cardLeadPrice > 0 ? money(cardLeadPrice) : 'Price unavailable'], ['Work numbers', workNumbers], ['Work phone', workPhone], ['Purchased', `${purchasedBuyers}/${buyerCapacity}`], ['Customer', lead.customer_name], ['Phone', lead.customer_phone ? maskContact(lead.customer_phone) : ''], ['Email', lead.customer_email ? maskContact(lead.customer_email) : '']].filter(([, v]) => hasValue(v)).map(([k, v], index) => <div key={`${k}-${index}`}><small>{k}</small><b>{v}</b></div>)}{dynamic.map(([k, v], index) => <div key={`${k}-${index}`}><small>{label(k)}</small><b>{displayValue(k, typeof v === 'object' ? JSON.stringify(v) : v)}</b></div>)}</div>{(hasValue(requirementSummary) || hasValue(requirementExtra)) && <section className="lv2-requirement-full" aria-label="Requirement"><b>Requirement</b>{hasValue(requirementSummary) && <p>{requirementSummary}</p>}{hasValue(requirementExtra) && <p className="lv2-requirement-extra"><b>Customer's additional requirements</b>{requirementExtra}</p>}</section>}{hasValue(lead.notes) && <p className="lv2-notes"><b>Notes</b>{maskContact(lead.notes)}</p>}</div>}
             {logged && !claimed && leadAccess.canClaim && <div className="lv2-exclusive"><div><b>{leadAccess.entitlementSource==='new_business'?'Welcome lead entitlement':leadAccess.entitlementSource==='campaign'?'Business entitlement':leadAccess.entitlementSource==='admin'?'Propulse lead entitlement':'Membership access'}</b><span>{leadAccess.entitlementSource==='new_business'?'Included by your registration entitlement rule':leadAccess.entitlementSource==='campaign'?'Included in a Propulse business entitlement':leadAccess.entitlementSource==='admin'?'Granted directly to your business':'Included in your current plan'}{leadAccess.remaining !== undefined ? ` · ${leadAccess.remaining} remaining` : ''}</span></div><button type="button" disabled={claiming === lead.id} onClick={() => claim(lead)}>{claiming === lead.id ? 'Claiming…' : 'Claim free →'}</button></div>}
             {logged && !claimed && leadAccess.reason && !leadAccess.canClaim && <div className="lv2-card-cta"><div><b>Lead entitlement</b><span>{leadAccess.reason}</span></div></div>}
