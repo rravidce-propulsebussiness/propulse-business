@@ -31,6 +31,25 @@ async function check(){
   const removal=await feed(user,update.changes[0].version);
   assert.ok(removal.changes[0].deleted&&!removal.changes[0].message);
   console.log('PASS scoped pagination, invalid cursor, read event and tombstone');
+  await query(`INSERT INTO notifications(user_id,type,category,title,message)
+     SELECT $1,'bench','system','Synthetic','Synthetic' FROM generate_series(1,5000)`,[user.id]);
+  const timings=[];
+  let cursor=removal.changes[0].version,seen=0;
+  for(let i=0;i<50;i++){
+    const t=performance.now();
+    const page=await feed(user,cursor);
+    timings.push(performance.now()-t);
+    assert.equal(page.more,i<49);
+    for(const row of page.changes){
+      assert.ok(BigInt(row.version)>BigInt(cursor));
+      cursor=row.version;
+      seen++;
+    }
+  }
+  assert.equal(seen,5000);
+  timings.sort((a,b)=>a-b);
+  console.log('PASS 5000 notifications, 50 ordered pages. Local feed p50 %s ms, p95 %s ms',
+    timings[24].toFixed(2),timings[47].toFixed(2));
   const deviceId=crypto.randomUUID();
   assert.ok(await push.register(user,{deviceId,token:'A'.repeat(64),userId:String(user.id),packageName:'online.propulsetechnologies.professionals'}));
   await query(`INSERT INTO leads(industry_id,service_id,state_id,city_id,customer_name,customer_phone,requirement,source,status,created_by,lead_type,buyer_capacity,custom_fields,pricing,access_strategy)
