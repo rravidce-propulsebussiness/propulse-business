@@ -18,10 +18,11 @@ async function register(user,body){
  if(user?.role!=='business'||String(user.id)!==body?.userId||!validDevice(body))return false;
  const {deviceId,token}=body;
  await pool.query(
-  `INSERT INTO android_push_devices(device_id,user_id,auth_version,fcm_token)
-   VALUES($1,$2,$3,$4)
+  `INSERT INTO android_push_devices(device_id,user_id,auth_version,fcm_token,event_cursor)
+   VALUES($1,$2,$3,$4,COALESCE((SELECT version FROM mobile_stream_heads WHERE stream='leads'),0))
    ON CONFLICT(device_id) DO UPDATE SET user_id=EXCLUDED.user_id,auth_version=EXCLUDED.auth_version,
    fcm_token=EXCLUDED.fcm_token,last_seen_at=CURRENT_TIMESTAMP,
+   event_cursor=CASE WHEN android_push_devices.user_id<>EXCLUDED.user_id OR android_push_devices.auth_version<>EXCLUDED.auth_version THEN EXCLUDED.event_cursor ELSE android_push_devices.event_cursor END,
    cursor_at=CASE WHEN android_push_devices.user_id<>EXCLUDED.user_id OR android_push_devices.auth_version<>EXCLUDED.auth_version THEN CURRENT_TIMESTAMP ELSE android_push_devices.cursor_at END`,
   [deviceId,user.id,Number(user.auth_version||0),token]);
  return true;
@@ -79,14 +80,15 @@ async function accessToken(c){
 async function processAndroidPush({limit=40}={}){
  const c=credentials();if(!c)return {configured:false,sent:0,failed:0};
  let authPromise;
- const rows=(await pool.query(`SELECT d.device_id,d.user_id,d.fcm_token,d.auth_version,d.cursor_at,CURRENT_TIMESTAMP AS scan_at
+ const rows=(await pool.query(`SELECT d.device_id,d.user_id,d.fcm_token,d.auth_version,d.cursor_at,d.event_cursor,CURRENT_TIMESTAMP AS scan_at
     FROM android_push_devices d JOIN users u ON u.id=d.user_id
     WHERE u.role='business' AND u.is_active=TRUE AND u.auth_version=d.auth_version
       AND d.last_seen_at>NOW()-INTERVAL '7 days'
       AND d.last_scan_at<NOW()-INTERVAL '4 seconds'
-      AND EXISTS (SELECT 1 FROM leads l WHERE l.status='available'
+      AND (EXISTS (SELECT 1 FROM mobile_changes WHERE stream='leads' AND version>COALESCE(d.event_cursor,0))
+        OR (d.event_cursor IS NULL AND EXISTS (SELECT 1 FROM leads l WHERE l.status='available'
         AND l.created_at>d.cursor_at AND l.created_at>NOW()-INTERVAL '24 hours'
-        AND l.created_at<=NOW())
+        AND l.created_at<=NOW())))
     ORDER BY d.last_scan_at,d.device_id LIMIT $1`,[Math.max(1,Math.min(100,Number(limit)||40))])).rows;
  let sent=0,failed=0;
  let next=0;
@@ -96,9 +98,14 @@ async function processAndroidPush({limit=40}={}){
   try{
    // Reuse the same authenticated marketplace eligibility, capacity, and profile matching.
    const now=row.scan_at?new Date(row.scan_at).getTime():Date.now(),cursor=new Date(row.cursor_at).getTime();
-   const result=await getMarketplacePage({userId:row.user_id,role:'business',status:'available',page:1,limit:50});
+   const events=(await pool.query(`SELECT record_id::text AS id, version::text AS seq
+     FROM mobile_changes WHERE stream='leads' AND version>$1 ORDER BY version LIMIT 40`,[row.event_cursor||0])).rows;
+   // An empty page can occur on a concurrent scan. Only legacy rows need a timestamp fallback.
+   if(!events.length && row.event_cursor!=null)continue;
+   const notificationIds=events.length?events.map(e=>e.id):undefined;
+   const result=await getMarketplacePage({userId:row.user_id,role:'business',status:'available',page:1,limit:50},notificationIds);
    if(!Array.isArray(result?.items)||result.degraded||result.unavailable)throw new Error('Incomplete marketplace read');
-   const leads=result.items.filter(l=>eligible(l,cursor,now));
+   const leads=result.items.filter(l=>eligible(l,events.length?0:cursor,Date.now()));
    if(leads.length){
     const ids=[...new Set(leads.map(l=>String(l.id)).filter(id=>/^[1-9][0-9]{0,18}$/.test(id)))];
     if(!ids.length)throw new Error('Missing lead identifiers');
@@ -108,8 +115,8 @@ async function processAndroidPush({limit=40}={}){
     sent++;
    }
    // Advance only after a successful marketplace read and successful send if needed.
-   await pool.query(`UPDATE android_push_devices SET cursor_at=GREATEST(cursor_at,to_timestamp($1/1000.0)),last_scan_at=NOW()
-     WHERE device_id=$2 AND user_id=$3 AND auth_version=$4 AND fcm_token=$5`,[now,row.device_id,row.user_id,row.auth_version,row.fcm_token]);
+   await pool.query(`UPDATE android_push_devices SET cursor_at=GREATEST(cursor_at,to_timestamp($1/1000.0)),last_scan_at=NOW(),event_cursor=GREATEST(COALESCE(event_cursor,0),$6::bigint)
+     WHERE device_id=$2 AND user_id=$3 AND auth_version=$4 AND fcm_token=$5`,[now,row.device_id,row.user_id,row.auth_version,row.fcm_token,events.at(-1)?.seq||0]);
   }catch(e){
    failed++;await pool.query('UPDATE android_push_devices SET last_scan_at=NOW() WHERE device_id=$1 AND fcm_token=$2',[row.device_id,row.fcm_token]);
   }

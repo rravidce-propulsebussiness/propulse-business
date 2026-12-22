@@ -1,7 +1,8 @@
 const pool=require('../config/database');const {leadSelect,maskLead,normalizeLeadType,isProMember}=require('./leadReadService');
 
-async function getMarketplacePage({industryId,serviceId,subserviceId,stateId,cityId,status='available',leadType,search,allIndustries,allLocations,userId,role,page=1,limit=20}){
+async function getMarketplacePage({industryId,serviceId,subserviceId,stateId,cityId,status='available',leadType,search,allIndustries,allLocations,userId,role,page=1,limit=20},notificationIds){
  const safePage=Math.max(1,Number.parseInt(page,10)||1);const safeLimit=Math.min(50,Math.max(1,Number.parseInt(limit,10)||20));const values=[];const conditions=[];const add=(value,sql)=>{values.push(value);conditions.push(sql.replace('?',`$${values.length}`))};
+ if(notificationIds){values.push(notificationIds);conditions.push('l.id=ANY($'+values.length+'::bigint[])');}
  if(status&&status!=='all')add(status,'l.status=?');
  const type=normalizeLeadType(leadType);if(type)add(type,'l.lead_type=?');
  if(industryId&&String(industryId).toLowerCase()!=='all')add(industryId,'l.industry_id=?');

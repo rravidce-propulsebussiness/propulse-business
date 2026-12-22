@@ -43,6 +43,7 @@ function ContactRoute(){const location=useLocation();const audience=new URLSearc
 function ProfessionalsRoute(){const user=getUser();if(user?.role==='admin')return <Navigate to="/admin/leads" replace/>;if(user?.role==='lead_partner')return <Navigate to="/lead-partner/dashboard" replace/>;return <Leads/>}
 function SiteAppearance({children}){
   const {pathname}=useLocation()
+  useEffect(()=>window.ppLocal?.track(pathname),[pathname])
   const privateRoute=/^\/(admin|lead-partner|investment|professionals|professional-faq|professional-upcoming-features|professional-requests|professional-contact|purchased-leads|my-leads|wallet|membership|notifications|profile|dashboard)(?:\/|$)/.test(pathname)
   const animatePublicPage=!privateRoute && !MINIMAL_AUTH_ROUTES.has(pathname)
   return <div className={'premium-site '+(privateRoute?'premium-workspace':'premium-public')}>

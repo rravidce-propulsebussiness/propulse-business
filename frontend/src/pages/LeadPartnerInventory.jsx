@@ -30,7 +30,25 @@ export default function LeadPartnerInventory() {
   const [data,setData]=useState({data:[],stats:{}}); const [loading,setLoading]=useState(true); const [importing,setImporting]=useState(false); const [search,setSearch]=useState(''); const [status,setStatus]=useState('all'); const [industryId,setIndustryId]=useState('all'); const [cityId,setCityId]=useState('all'); const [message,setMessage]=useState(null); const [expanded,setExpanded]=useState({}); const [workspace,setWorkspace]=useState('leads'); const [view,setView]=useState('grid');
   const load=useCallback(async()=>{try{setLoading(true);const params=new URLSearchParams({status,search,industryId,cityId});setData(await authRequest(`/lead-partner/inventory?${params}`));}catch(e){setMessage({type:'error',text:e.message});}finally{setLoading(false);}},[status,search,industryId,cityId]);
   useEffect(()=>{let active=true;queueMicrotask(()=>{if(active)load()});return()=>{active=false}},[load]); useEffect(()=>{let active=true;if(new URLSearchParams(window.location.search).has('meta'))queueMicrotask(()=>{if(active)setWorkspace('meta')});return()=>{active=false}},[]);
-  async function importCsv(file){if(!file)return;if(!/\.csv$/i.test(file.name))return setMessage({type:'error',text:'Please choose a CSV file before uploading.'});try{setImporting(true);setMessage(null);const csv=await file.text();const r=await authRequest('/lead-partner/inventory/import/csv',{method:'POST',body:JSON.stringify({csv})});setMessage({type:r.failed?'error':'success',text:`Imported ${r.created} leads${r.quarantined?` · ${r.quarantined} quarantined`:''}. ${r.duplicate} duplicates, ${r.failed} failed.${r.failures?.length?` First failure: ${r.failures[0]}`:''}`});await load();}catch(e){setMessage({type:'error',text:e.message});}finally{setImporting(false);if(fileRef.current)fileRef.current.value='';}}
+  const [draft,setDraft]=useState(null)
+  useEffect(()=>{window.ppLocal?.getDraft('inventory').then(setDraft).catch(()=>{})},[])
+  async function forgetDraft(){
+    await window.ppLocal.discard('inventory')
+    setDraft(null)
+  }
+  async function importCsv(file){if(!file)return;if(!/\.csv$/i.test(file.name))return setMessage({type:'error',text:'Please choose a CSV file before uploading.'});try{setImporting(true);setMessage(null);const csv=await file.text();
+    if(window.ppLocal&&!navigator.onLine){
+      if(draft)throw Error('Import or discard your previous draft first.')
+      if(file.size>1000000)throw Error('Offline CSV drafts support up to 1 MB.')
+      const item={csv,name:file.name}
+      await window.ppLocal.saveDraft('inventory',item)
+      setDraft(item)
+      setMessage({type:'success',text:'Saved on this phone. Import manually when online.'})
+      return
+    }
+    const r=await authRequest('/lead-partner/inventory/import/csv',{method:'POST',body:JSON.stringify({csv})});
+    if(draft?.csv===csv&&!r.failed)await forgetDraft()
+    setMessage({type:r.failed?'error':'success',text:`Imported ${r.created} leads${r.quarantined?` · ${r.quarantined} quarantined`:''}. ${r.duplicate} duplicates, ${r.failed} failed.${r.failures?.length?` First failure: ${r.failures[0]}`:''}`});await load();}catch(e){setMessage({type:'error',text:e.message});}finally{setImporting(false);if(fileRef.current)fileRef.current.value='';}}
   const rows=data.data||[];
 
   function signOut(){clearSession();navigate('/login',{replace:true});}
@@ -80,6 +98,8 @@ export default function LeadPartnerInventory() {
         </nav>
 
         {message&&<div className={`partner-alert ${message.type}`}><strong>{message.type==='success'?'Operation complete':'Needs attention'}</strong><span>{message.text}</span></div>}
+        {draft&&<><button disabled={importing} onClick={()=>importCsv(new File([draft.csv],draft.name))}>Import saved {draft.name}</button>
+          <button disabled={importing} onClick={()=>forgetDraft().catch(()=>setMessage({type:'error',text:'Could not delete draft.'}))}>Discard CSV draft</button></>}
         <input ref={fileRef} hidden type="file" accept=".csv,text/csv" onChange={e=>importCsv(e.target.files?.[0])}/>
 
         {workspace==='meta'&&<MetaLeadAdsPanel scope="partner"/>}

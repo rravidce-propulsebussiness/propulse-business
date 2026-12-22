@@ -120,6 +120,21 @@ export default function LeadsV2() {
   const [search, setSearch] = useState('')
   const [industryFilter, setIndustryFilter] = useState('')
   const [cityFilter, setCityFilter] = useState('')
+  const [restored,setRestored]=useState(!window.ppLocal)
+  useEffect(()=>{
+    if(!window.ppLocal)return
+    let active=true
+    window.ppLocal.getDraft('lead-filters').then(saved=>{
+      if(!active||!saved||window.location.search)return
+      setSearch(saved.search);setCityFilter(saved.cityFilter);setIndustryFilter(saved.industryFilter)
+    }).catch(()=>{}).finally(()=>{if(active)setRestored(true)})
+    return ()=>{active=false}
+  },[])
+  useEffect(()=>{
+    if(!restored||!window.ppLocal)return
+    const timer=setTimeout(()=>window.ppLocal.saveDraft('lead-filters',{search,industryFilter,cityFilter}).catch(()=>{}),350)
+    return ()=>clearTimeout(timer)
+  },[restored,search,industryFilter,cityFilter])
   const [filterCatalog, setFilterCatalog] = useState({ industries: [], cities: [] })
   const [page, setPage] = useState(1)
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, hasNext: false, hasPrevious: false })
@@ -226,7 +241,7 @@ export default function LeadsV2() {
         }
       } catch (e) { if (live) { setMarketplaceUnavailable(false); setError(e.message) } }
       finally { if (live) setLoading(false) }
-    }, 250)
+    }, window.ppLocal&&!search?0:250)
     return () => { live = false; clearTimeout(timer) }
   }, [token, page, search, category, industryFilter, cityFilter])
 

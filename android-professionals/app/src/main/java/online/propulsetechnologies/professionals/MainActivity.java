@@ -40,6 +40,21 @@ public final class MainActivity extends Activity {
     private JavaScriptReplyProxy reply;
     private static final int PROOF_REQUEST = 501;
     private WebView web;
+    private LocalVault vault;
+    private static final java.util.concurrent.ExecutorService storage=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private void localQuery(JSONObject q,JavaScriptReplyProxy proxy){
+        if(shuttingDown)return;
+        storage.execute(()->{
+            JSONObject result;
+            try{if("clear".equals(q.optString("op")))PrivateDocuments.clear(this);result=vault.execute(q);}
+            catch(Exception failed){
+                result=new JSONObject();
+                try{result.put("request",q.optString("request")).put("error",true);}catch(Exception ignored){}
+            }
+            final String response=result.toString();
+            runOnUiThread(()->{if(!shuttingDown&&onAppPage())proxy.postMessage(response);});
+        });
+    }
     private ValueCallback<Uri[]> fileCallback;
     private boolean shuttingDown;
     private LinearLayout splash;
@@ -126,7 +141,7 @@ public final class MainActivity extends Activity {
             PackageInfo info=WebView.getCurrentWebViewPackage();
             if(info!=null&&info.versionName!=null){
                 String major=info.versionName.split("\\.")[0];
-                if(major.matches("[0-9]+")&&Integer.parseInt(major)<86){
+                if(major.matches("[0-9]+")&&Integer.parseInt(major)<110){
                     new AlertDialog.Builder(this).setTitle("Update Android System WebView")
                         .setMessage("ProPulse requires a recent Android System WebView. Update Android System WebView or Chrome in the Play Store, then reopen ProPulse.")
                         .setPositiveButton("OK",new android.content.DialogInterface.OnClickListener(){@Override public void onClick(android.content.DialogInterface dialog,int which){finish();}}).setCancelable(false).show();return;
@@ -159,12 +174,36 @@ public final class MainActivity extends Activity {
                 .setPositiveButton("OK",(d,w)->finish()).setCancelable(false).show();
             return;
         }
+        vault=new LocalVault(getApplicationContext());
+        storage.execute(()->PrivateDocuments.clear(this));
+        Updates.check(this,false);
+        LocalSite site=new LocalSite(getAssets());
         Set<String> origins=Collections.singleton(BASE);
         WebViewCompat.addWebMessageListener(web,"ProPulseAndroid",origins,(v,message,origin,main,proxy)->{
             if(!main || !appOrigin(origin) || !onAppPage())return;
             try {
                 JSONObject data=new JSONObject(message.getData());
-                if("ready".equals(data.getString("action"))){
+                if("document".equals(data.getString("action"))){
+                    storage.execute(()->{try{PrivateDocuments.open(this,vault,data);}catch(Exception e){runOnUiThread(()->Toast.makeText(this,"Document could not be opened",Toast.LENGTH_LONG).show());}});return;
+                }
+                if("scheduleReads".equals(data.getString("action"))){ReadSync.schedule(this,data.optBoolean("enabled"));return;}
+                if("updates".equals(data.getString("action"))){Updates.check(this,true);return;}
+                if("logout".equals(data.getString("action"))){DeviceAlerts.clear(this);CookieManager.getInstance().removeAllCookies(done->CookieManager.getInstance().flush());return;}
+                if("vault".equals(data.getString("action"))){
+                    localQuery(data,proxy);
+                }else if("notificationSettings".equals(data.getString("action"))){
+                    launch(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()));
+                }else if("testPhone".equals(data.getString("action"))){
+                    if(DeviceAlerts.owner(this).isEmpty())return;
+                    DeviceAlerts.enable(this,true);
+                    if(android.os.Build.VERSION.SDK_INT>=33&&!DeviceAlerts.permitted(this)){
+                        testAfterPermission=true;requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},ALERT_PERMISSION);return;
+                    }
+                    DeviceAlerts.testRegistration(this);
+                }else if("disableAlerts".equals(data.getString("action"))){
+                    DeviceAlerts.enable(this,false);
+                }else if("ready".equals(data.getString("action"))){
                     loadingGeneration++;
                     web.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);
                     splash.setVisibility(View.GONE);
@@ -182,6 +221,7 @@ public final class MainActivity extends Activity {
             StringBuilder script=new StringBuilder();
             String line;
             while((line=reader.readLine())!=null)script.append(line).append((char)10);
+            try(BufferedReader offline=new BufferedReader(new InputStreamReader(getAssets().open("offline.js"),"UTF-8"))){while((line=offline.readLine())!=null)script.append(line).append((char)10);}
             WebViewCompat.addDocumentStartJavaScript(web,script.toString(),origins);
         }catch(IOException failure){finish();return;}
         web.setWebChromeClient(new WebChromeClient() {
@@ -193,7 +233,7 @@ public final class MainActivity extends Activity {
                 Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
                 intent.setType("*/*");
-                intent.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/png","image/jpeg","image/webp","application/pdf"});
+                intent.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/png","image/jpeg","image/webp","application/pdf","text/csv","text/comma-separated-values"});
                 intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,false);
                 try { startActivityForResult(intent,PROOF_REQUEST); }
                 catch(Exception ex){fileCallback.onReceiveValue(null);fileCallback=null;Toast.makeText(MainActivity.this,"No document picker available",Toast.LENGTH_SHORT).show();}
@@ -208,8 +248,7 @@ public final class MainActivity extends Activity {
                 if(picker!=null)picker.cancel();
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest req){
-                if(req.isForMainFrame()&&!appPage(req.getUrl()))return response(403,"Blocked");
-                return null;
+                return site.resolve(req);
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest req) {
                 Uri u=req.getUrl();
@@ -344,7 +383,7 @@ public final class MainActivity extends Activity {
                 try(Cursor cursor=getContentResolver().query(uri,new String[]{OpenableColumns.SIZE},null,null,null)){
                     if(cursor!=null&&cursor.moveToFirst()&&!cursor.isNull(0))size=cursor.getLong(0);
                 }catch(RuntimeException ignored){}
-                if(Arrays.asList("image/png","image/jpeg","image/webp","application/pdf").contains(type)&&size!=0&&size<=5L*1024L*1024L&&uri.getAuthority()!=null&&!uri.getAuthority().startsWith(getPackageName()))result=new Uri[]{uri};
+                if(Arrays.asList("image/png","image/jpeg","image/webp","application/pdf","text/csv","text/comma-separated-values").contains(type)&&size!=0&&size<=5L*1024L*1024L&&uri.getAuthority()!=null&&!uri.getAuthority().startsWith(getPackageName()))result=new Uri[]{uri};
                 else Toast.makeText(this,"Choose a PNG, JPG, WebP or PDF receipt up to 5 MB",Toast.LENGTH_SHORT).show();
             }catch(RuntimeException ex){Toast.makeText(this,"Could not open the selected receipt",Toast.LENGTH_SHORT).show();}
         }
@@ -357,5 +396,5 @@ public final class MainActivity extends Activity {
             @Override public void onReceiveValue(String r){if(!"true".equals(r)){if(web!=null&&web.canGoBack())web.goBack();else finish();}}
         });
     }
-    @Override public void onDestroy(){pollHandler.removeCallbacksAndMessages(null);if(picker!=null)picker.cancel();pollHandler.removeCallbacks(pollTask);shuttingDown=true;if(fileCallback!=null){fileCallback.onReceiveValue(null);fileCallback=null;}if(web!=null){web.destroy();web=null;}super.onDestroy();}
+    @Override public void onDestroy(){pollHandler.removeCallbacksAndMessages(null);if(picker!=null)picker.cancel();pollHandler.removeCallbacks(pollTask);shuttingDown=true;if(vault!=null)storage.execute(vault::close);if(fileCallback!=null){fileCallback.onReceiveValue(null);fileCallback=null;}if(web!=null){web.destroy();web=null;}super.onDestroy();}
 }

@@ -31,9 +31,19 @@ router.post('/android-device/test',professional,testLimit,async(req,res)=>{
     return res.json({accepted:true});
   }catch{return res.status(503).json({error:'Test alert unavailable. Try again later.'});}
 });
+router.get('/mobile-changes',async(req,res)=>{
+  res.setHeader('Cache-Control','private, no-store');
+  if(!['business','lead_partner'].includes(req.user.role))return res.sendStatus(403);
+  try{return res.json(await require('../services/mobileChanges').feed(req.user,String(req.query.after??'0')));}
+  catch(error){return res.sendStatus(error instanceof RangeError?400:503);}
+});
 router.get('/unread-count',c.unread);
 router.get('/preferences',c.preferences);
 router.put('/preferences',writeLimit,c.updatePreferences);
 router.post('/read-all',writeLimit,c.readAll);
-router.patch('/:id/read',writeLimit,c.read);
+router.patch('/:id/read',writeLimit,(req,res,next)=>{
+  const expected=req.get('X-ProPulse-Owner');
+  if(expected && expected!==req.user.role+':'+req.user.id)return res.sendStatus(409);
+  return next();
+},c.read);
 module.exports=router;
