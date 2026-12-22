@@ -72,6 +72,7 @@ public final class MainActivity extends Activity {
         splash.setClickable(true);
         TextView brand=new TextView(this);
         brand.setText("ProPulse");
+        brand.setGravity(Gravity.CENTER);
         brand.setTextSize(30);
         brand.setTextColor(0xff123c55);
         brand.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
@@ -98,11 +99,11 @@ public final class MainActivity extends Activity {
         int gen=++loadingGeneration;
         splash.setVisibility(View.VISIBLE);
         retry.setVisibility(View.GONE);
-        status.setText("Connecting to ProPulse…");
+        status.setText("Opening ProPulse…");
         pollHandler.postDelayed(()->{
             if(gen==loadingGeneration&&!shuttingDown)
-                showRetry("The website is taking longer than usual. You can wait or retry.");
-        },12000);
+                showRetry("ProPulse is taking longer than usual. You can wait or retry.");
+        },5000);
     }
     private void showRetry(String message){
         splash.setVisibility(View.VISIBLE);
@@ -206,6 +207,7 @@ public final class MainActivity extends Activity {
                     loadingGeneration++;
                     web.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);
                     splash.setVisibility(View.GONE);
+                    proxy.postMessage("{\"action\":\"readyAck\"}");
                 }else if("blank".equals(data.getString("action"))){
                     showRetry("This page could not load. Check your connection and try again.");
                 }else if("google".equals(data.getString("action"))){
