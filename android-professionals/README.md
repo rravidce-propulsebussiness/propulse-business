@@ -43,3 +43,7 @@ Build the connected variant with JDK 17, Gradle 8.9, Android SDK and Build Tools
 ## Tests
 
 Run `CHROME_PATH=/path/to/chromium python tests/local_web.py` with Python Playwright after the Gradle build. This uses the packaged UI and a simulated vault, Google account chooser and API. Run `node scripts/check-mobile-feed.js` from backend on an isolated loopback test database after migrations and seed-release-e2e.js with NODE_ENV=test. The check rolls back its transaction and mocks outbound Firebase. Existing 6.x harnesses that use hosted scripts or obsolete assets do not verify this build.
+
+### Signing continuity for 7.0 and later
+
+Use the existing Professionals PKCS12 with alias `professionals-qa`. Keep the encrypted keystore and its password in separate protected backups outside Git. Do not generate another key if the original cannot be found. With JDK 17 and Android build tools on PATH, inject `PROPULSE_SIGNING_PASSWORD` from secure storage and run `python sign_update.py previous.apk unsigned.apk candidate.apk --keystore /secure/path/qa.p12`. The signer and staging commands enforce the certificate used by 7.0 and 7.0.1. The fingerprint cannot recover a lost private key.

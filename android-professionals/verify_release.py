@@ -8,7 +8,12 @@ import re
 import shutil
 import subprocess
 
-def inspect(path, fingerprint):
+# Public certificate only. Every 7.x update must be installable over 7.0.
+SIGNER_SHA256 = '81e904bec1da6c8c3dee66ab8090269c3faf422d5422a5893d7586a50e0d4429'
+
+def inspect(path, fingerprint=SIGNER_SHA256):
+    if fingerprint != SIGNER_SHA256:
+        raise SystemExit('Use the original Professionals 7.x signing certificate')
     signatures = subprocess.check_output(
         ['apksigner', 'verify', '--verbose', '--print-certs', str(path)], text=True)
     actual = re.findall(r'^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]+)$', signatures, re.M)
@@ -25,7 +30,7 @@ if __name__ == '__main__':
     parser.add_argument('previous', type=pathlib.Path)
     parser.add_argument('candidate', type=pathlib.Path)
     parser.add_argument('staging', type=pathlib.Path)
-    parser.add_argument('--production-sha256', required=True)
+    parser.add_argument('--production-sha256', default=SIGNER_SHA256)
     parser.add_argument('--keystore', required=True, type=pathlib.Path)
     parser.add_argument('--alias', required=True)
     args = parser.parse_args()
