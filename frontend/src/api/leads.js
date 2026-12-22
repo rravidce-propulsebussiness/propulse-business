@@ -18,14 +18,20 @@ const appendPageFilters = (query) => {
   })
 }
 
-export function listLeads(params = {}, token) {
+export function listLeads(params = {}, token, onSaved) {
   const query = new URLSearchParams()
   Object.entries(params).forEach(([key, value]) => {
     if (value !== undefined && value !== null && value !== '') query.set(key, String(value))
   })
   appendPageFilters(query)
+  let settled=false
+  if(token&&onSaved&&window.ppLocal?.preview){
+    window.ppLocal.preview('/leads?'+query.toString()).then(entry=>{
+      if(!settled&&entry)onSaved(entry.body)
+    }).catch(()=>{})
+  }
   const request = token ? authRequest(`/leads?${query.toString()}`) : publicRequest(`/leads?${query.toString()}`)
-  return request.then(data => {
+  return request.finally(()=>{settled=true}).then(data => {
     syncProMembership(data, token)
     return data
   })

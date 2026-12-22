@@ -121,7 +121,7 @@
       if(typeof value==='string'&&/[?&](token|signature|x-amz-signature|key|sig)=/i.test(value))return;
       return value;
     }));
-    const clean=row=>Object.fromEntries(Object.entries(row).filter(([k,v])=>safeFields.has(k)&&typeof v!=='object'));
+    const clean=row=>({_savedOnly:true,...Object.fromEntries(Object.entries(row).filter(([k,v])=>safeFields.has(k)&&typeof v!=='object'))});
     if(Array.isArray(data))return data.map(clean);
     const result={};
     for(const k of ['items','data','leads'])if(Array.isArray(data[k]))result[k]=data[k].map(clean);
@@ -421,6 +421,8 @@
       throw e;
     }
     if(start!==epoch&&!auth)return offline();
+    if(owner&&res.ok&&method==='PATCH'&&/^leads\/\d+\/crm$/.test(path))
+      await remove('view:leads/purchased').catch(()=>{});
     if(res.status>=500){
       if(boot)return resume();
       if(cacheable)return await cached(key,start)||res;
@@ -450,6 +452,15 @@
   addEventListener('pageshow',()=>schedule());
   window.ppLocal={
     track,
+    async preview(path){
+      const url=new URL(api+path.replace(/^\//,''),location.origin);
+      const route=url.pathname.slice(api.length);
+      if(!owner||!allowed(route)||Date.now()>=expires)return null;
+      const start=epoch;
+      const saved=await get('view:'+route+url.search).catch(()=>null);
+      if(start!==epoch||!saved||Date.now()>=expires)return null;
+      return saved;
+    },
     signedIn:()=>!!owner,
     choices:(flow,value)=>storage(value===undefined?'public-get':value===null?'public-delete':'public-put','choices-'+flow,value),
     getDraft:name=>owner?get('draft:'+name):Promise.resolve(null),

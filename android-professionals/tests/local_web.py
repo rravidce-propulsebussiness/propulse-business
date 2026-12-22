@@ -75,15 +75,18 @@ with sync_playwright() as pw:
      assert fixture['payments']==1
      print('PASS three encrypted-storage chunks and interrupted purchase reconciliation without replay')
      assert p.evaluate("()=>Object.keys(sessionStorage).some(k=>k.endsWith('view:leads'))")
+     assert p.evaluate('''async()=> (await ppLocal.preview('/leads')).body.items[0]._savedOnly''')
+     assert p.evaluate('''async()=> await ppLocal.preview('/admin/payments')''') is None
      p.context.set_offline(True)
      assert p.evaluate('''async()=> (await (await fetch('/api/customer-flows/build')).json())''')=={'flowType':'requirement','versionId':1}
      assert p.evaluate('''async()=> (await (await fetch('/api/wallet')).json()).balance''')==74
-     assert p.evaluate('''async()=> (await (await fetch('/api/leads')).json()).items[0]''')=={'id':2,'service_name':'Interior'}
+     assert p.evaluate('''async()=> (await (await fetch('/api/leads')).json()).items[0]''')=={'id':2,'service_name':'Interior','_savedOnly':True}
      assert p.evaluate('''async()=> (await fetch('/api/leads/2/purchase',{method:'POST'})).status''')==503
      assert p.evaluate('''async()=> (await (await fetch('/api/notifications/2/read',{method:'PATCH'})).json()).pending''')
      assert p.evaluate('''async()=> (await (await fetch('/api/auth/session')).json()).user.role''')=='business'
      p.evaluate('''async()=>{try{await fetch('/api/auth/logout',{method:'POST'})}catch{}}''')
      assert p.evaluate('''async()=> (await (await fetch('/api/auth/session')).json()).authenticated''')==False
+     assert p.evaluate('''async()=> await ppLocal.preview('/leads')''') is None
      print('PASS saved views, lead masking, transaction block, read queue, offline session, logout')
    except:
     print(p.url);raise

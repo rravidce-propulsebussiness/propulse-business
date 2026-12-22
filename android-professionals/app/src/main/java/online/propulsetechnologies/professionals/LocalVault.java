@@ -41,9 +41,26 @@ final class LocalVault extends SQLiteOpenHelper {
         return android.util.Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(id.getBytes(StandardCharsets.UTF_8)),2);
     }
     private String read(SQLiteDatabase db,String id,long now)throws Exception{
-        try(Cursor c=db.rawQuery("SELECT payload,expiry FROM records WHERE k=?",new String[]{hash(id)})){
+        try(Cursor c=db.rawQuery("SELECT substr(payload,1,524288),expiry,length(payload) FROM records WHERE k=?",new String[]{hash(id)})){
             if(!c.moveToFirst()||c.getLong(1)<=now)return null;
+            int size=c.getInt(2);
+            if(size<28||size>8388636)throw new SQLiteException("Invalid record size");
             byte[] data=c.getBlob(0);
+            if(size>data.length){
+                // Keep each SQLite CursorWindow bounded even for a multi-megabyte inventory.
+                int pos=data.length;
+                data=Arrays.copyOf(data,size);
+                while(pos<size){
+                    try(Cursor part=db.rawQuery("SELECT substr(payload,?,524288) FROM records WHERE k=?",
+                        new String[]{String.valueOf(pos+1),hash(id)})){
+                        if(!part.moveToFirst())throw new SQLiteException();
+                        byte[] chunk=part.getBlob(0);
+                        if(chunk.length==0)throw new SQLiteException();
+                        System.arraycopy(chunk,0,data,pos,chunk.length);
+                        pos+=chunk.length;
+                    }
+                }
+            }
             Cipher aes=Cipher.getInstance("AES/GCM/NoPadding");
             aes.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,data,0,12));
             aes.updateAAD((id+":"+c.getLong(1)).getBytes(StandardCharsets.UTF_8));
@@ -51,15 +68,27 @@ final class LocalVault extends SQLiteOpenHelper {
         }
     }
     private void write(SQLiteDatabase db,String id,String value,long expiry,boolean pinned)throws Exception{
-        if(value.getBytes(StandardCharsets.UTF_8).length>1500000)throw new IllegalArgumentException();
+        if(value.getBytes(StandardCharsets.UTF_8).length>8388608)throw new IllegalArgumentException();
         Cipher aes=Cipher.getInstance("AES/GCM/NoPadding");
         aes.init(Cipher.ENCRYPT_MODE,key());
         aes.updateAAD((id+":"+expiry).getBytes(StandardCharsets.UTF_8));
         byte[] data=aes.doFinal(value.getBytes(StandardCharsets.UTF_8));
         byte[] payload=java.nio.ByteBuffer.allocate(12+data.length).put(aes.getIV()).put(data).array();
         db.execSQL("INSERT OR REPLACE INTO records VALUES(?,?,?,?)",new Object[]{hash(id),payload,expiry,pinned?1:0});
-        if(android.database.DatabaseUtils.longForQuery(db,"SELECT coalesce(sum(length(payload)),0) FROM records",null)>32L*1024*1024)
-            throw new SQLiteFullException();
+        long limit=(pinned?32L:28L)*1024*1024;
+        long used=android.database.DatabaseUtils.longForQuery(db,"SELECT coalesce(sum(length(payload)),0) FROM records",null);
+        if(used>limit){
+            db.delete("records","expiry<=?",new String[]{Long.toString(System.currentTimeMillis())});
+            used=android.database.DatabaseUtils.longForQuery(db,"SELECT coalesce(sum(length(payload)),0) FROM records",null);
+            // Evict only reproducible views. Never remove the active session or pending work.
+            try(Cursor old=db.rawQuery("SELECT k,length(payload) FROM records WHERE pinned=0 AND k NOT IN (?,?) ORDER BY expiry",
+                    new String[]{hash("session"),hash(id)})){
+                ArrayList<String> keys=new ArrayList<>();
+                while(used>limit&&old.moveToNext()){keys.add(old.getString(0));used-=old.getLong(1);}
+                if(used>limit)throw new SQLiteFullException();
+                for(String k:keys)db.delete("records","k=?",new String[]{k});
+            }
+        }
     }
     void acknowledge(String owner,String id)throws Exception{
         SQLiteDatabase db=getWritableDatabase();
