@@ -315,15 +315,15 @@ public final class MainActivity extends Activity {
         if(prefs.getBoolean(key,false))return;
         prefs.edit().putBoolean(key,true).apply();
         new AlertDialog.Builder(this).setTitle("New lead notifications")
-            .setMessage("Enable matching lead alerts and send one Firebase test to this phone?")
+            .setMessage("Get alerts when new leads match your services and locations?")
             .setNegativeButton("Not now",null)
-            .setPositiveButton("Enable and test",(d,w)->{
+            .setPositiveButton("Enable alerts",(d,w)->{
                 if(!id.equals(DeviceAlerts.owner(this)))return;
                 DeviceAlerts.enable(this,true);
                 if(android.os.Build.VERSION.SDK_INT>=33&&!DeviceAlerts.permitted(this)){
-                    testAfterPermission=true;
+                    testAfterPermission=false;
                     requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},ALERT_PERMISSION);
-                }else DeviceAlerts.testRegistration(this);
+                }
             }).show();
     }
 
@@ -331,7 +331,7 @@ public final class MainActivity extends Activity {
 
     private void startPicker(String state,String clientId){
         if(!onAppPage() || state==null || !state.matches("[a-f0-9]{64}") || clientId==null ||
-                !clientId.matches("[A-Za-z0-9._-]+[.]apps[.]googleusercontent[.]com"))return;
+                !clientId.matches("1061135132590-[A-Za-z0-9_-]+[.]apps[.]googleusercontent[.]com"))return;
         if(picker!=null)picker.cancel();
         final CancellationSignal signal=new CancellationSignal();
         picker=signal;

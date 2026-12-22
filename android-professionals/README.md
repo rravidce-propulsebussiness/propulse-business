@@ -1,6 +1,6 @@
-# ProPulse Professionals Android 7.0 development build
+# ProPulse Professionals Android 7.0.2 direct release
 
-This branch is pending release validation. Run `npm ci` in ../frontend before the Gradle build. The bundleReact task compiles the same React routes into generated APK assets. It does not replace website dist. Android System WebView 110 or newer is required. LocalSite maps top-level routes to the packaged index under the canonical HTTPS origin. API calls and protected media still need the server. The production website and SEO build remain independent.
+Run `npm ci` in ../frontend before the Gradle build. The bundleReact task compiles the same React routes into generated APK assets. It does not replace website dist. Android System WebView 110 or newer is required. LocalSite maps top-level routes to the packaged index under the canonical HTTPS origin. API calls and protected media still need the server. The production website and SEO build remain independent.
 
 ## Offline policy
 
@@ -22,7 +22,7 @@ Apply 20261222_mobile_delivery.sql in staging before upgrading the worker and AP
 
 The direct updater checks /android-releases/latest.json on the production host on app resume, with a six-hour interval after successful checks. Check for updates in Notifications bypasses the interval. Use one signing identity per distribution channel. Test and production signatures are incompatible. The release tool verifies the candidate package, RSA signer and increasing version before signing a descriptor that binds the package, version, version code and file digest. The app verifies this descriptor with its installed signing certificate and streams the APK directly to a PackageInstaller session. No APK is saved to Downloads or app cache. Hash failure abandons the session. Android verifies the install. On Android 12 and later self-updates request automatic installation when eligible. Android can require source permission and confirmation. No attempt is made to bypass installer policy. The first manually downloaded APK is controlled by the user's browser or file manager. Keep this installer permission out of Play builds. With SDK build tools on PATH, run `python verify_release.py previous.apk candidate.apk staging --production-sha256 TRUSTED_CERT_DIGEST --keystore PRIVATE_PKCS12 --alias SIGNING_ALIAS` after signing and independent device approval. Publish the immutable numbered APK over HTTPS before atomically replacing latest.json. No redirects. Withdraw the metadata to pause distribution. Ship a corrected build with a higher version code for rollback. Never distribute an unsigned build or a replacement key.
 
-Before launch verify the actual production signer, upgrade path from installed variants, Android Keystore behavior, logout isolation, native identity, live push delivery, reboot, file grants, interrupted payment recovery and physical-device performance. No production release is approved by these instructions.
+Before launch verify the actual production signer, upgrade path from installed variants, Android Keystore behavior, logout isolation, native identity, live push delivery, reboot, file grants, interrupted payment recovery and physical-device performance. Record physical device results separately from automated release verification.
 
 ## Google sign-in
 
