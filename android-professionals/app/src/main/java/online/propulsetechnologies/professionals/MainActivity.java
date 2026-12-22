@@ -204,10 +204,18 @@ public final class MainActivity extends Activity {
                 }else if("disableAlerts".equals(data.getString("action"))){
                     DeviceAlerts.enable(this,false);
                 }else if("ready".equals(data.getString("action"))){
-                    loadingGeneration++;
-                    web.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);
-                    splash.setVisibility(View.GONE);
-                    proxy.postMessage("{\"action\":\"readyAck\"}");
+                    final int generation=loadingGeneration;
+                    // Dismiss only after this document has a frame ready to draw.
+                    // A stale callback must not uncover a subsequent navigation.
+                    web.postVisualStateCallback(generation,new WebView.VisualStateCallback(){
+                        @Override public void onComplete(long requestId){
+                            if(shuttingDown||generation!=loadingGeneration)return;
+                            loadingGeneration++;
+                            web.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);
+                            splash.setVisibility(View.GONE);
+                            proxy.postMessage("{\"action\":\"readyAck\"}");
+                        }
+                    });
                 }else if("blank".equals(data.getString("action"))){
                     showRetry("This page could not load. Check your connection and try again.");
                 }else if("google".equals(data.getString("action"))){
