@@ -6,9 +6,14 @@
   let acknowledged = false, rendered = false, blankSince = Date.now(), warned = false;
   function checkPage() {
     const root = document.getElementById('root');
+    // Keep the native cover over transient route loaders, but allow slow routes
+    // to expose their own loading state instead of blocking indefinitely.
+    const loading = document.getElementById('propulse-boot-screen') ||
+      root?.querySelector('.propulse-route-loading:not(.is-contained):not(.is-compact)');
+    if (!rendered && loading && Date.now() - blankSince < 2500) return;
     const visible = root && !root.querySelector('[data-seo-static-fallback]') && (root.innerText.trim() || root.querySelector('input,button,canvas,video'));
     if (visible && !acknowledged) {
-      firstRender.disconnect();
+      startup.disconnect();
       rendered = true;
       warned = false;
       send({action:'ready'});
@@ -21,11 +26,20 @@
       send({action:'blank'});
     }
   }
-  // Watch the initial mount even if a subresource delays the load events.
-  const firstRender = new MutationObserver(checkPage);
-  firstRender.observe(document, {childList:true, subtree:true, characterData:true});
-  document.addEventListener('DOMContentLoaded',checkPage);
-  // Repeat until Android confirms it actually dismissed the overlay.
+  // Coalesce React commits into one check per frame until first paint.
+  let scheduled = false;
+  const startup = new MutationObserver(scheduleCheck);
+  function scheduleCheck() {
+    if (scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(() => {
+      scheduled = false;
+      checkPage();
+    });
+  }
+  startup.observe(document, {childList:true, subtree:true, characterData:true});
+  scheduleCheck();
+  // Retry until Android confirms that the rendered frame dismissed its cover.
   setInterval(checkPage,1000);
   let auth, pending;
   function finish(message) {
@@ -77,4 +91,50 @@
       slot.replaceChildren(button,status);
     }
   };
+})();
+
+// Keep the native update check accessible before login and in every account menu.
+(() => {
+  if (window !== top || !window.ProPulseAndroid) return;
+  const targets = [
+    '.login-premium-signup', '.notification-popover-list',
+    '.user-header-mobile-logout', '.lead-partner-sidebar-bottom',
+    '.admin-nav', '.notifications-hero'
+  ].join(',');
+  const addControls = () => {
+    document.querySelectorAll(targets).forEach(el => {
+      const host = el.parentElement;
+      if (!host || host.querySelector(':scope > [data-pp-updater]')) return;
+      if (el.matches('.notifications-hero') && host.querySelector('[aria-label="On this phone"]')) return;
+      const btn = document.createElement('button');
+      btn.type='button';
+      btn.dataset.ppUpdater='true';
+      btn.textContent='Check for updates';
+      btn.style.cssText='display:flex;align-items:center;justify-content:center;gap:10px;box-sizing:border-box;width:100%;flex:none;min-height:44px;margin:6px 0;padding:9px 12px;border:1px solid #c1d5e3;border-radius:12px;background:#eff7fc;color:#123c55;font:600 14px system-ui;cursor:pointer';
+      const version=document.createElement('small');
+      version.textContent='v7.0.3';
+      version.style.cssText='font:500 12px system-ui;color:#426881';
+      btn.append(version);
+      btn.onclick=event=>{
+        event.preventDefault();
+        event.stopPropagation();
+        if(btn.disabled)return;
+        btn.disabled=true;
+        btn.firstChild.nodeValue='Checking…';
+        window.ProPulseAndroid.postMessage(JSON.stringify({action:'updates'}));
+        setTimeout(()=>{btn.disabled=false;btn.firstChild.nodeValue='Check for updates'},1800);
+      };
+      host.insertBefore(btn,el);
+    });
+  };
+  let pending=false;
+  const refresh=()=>{
+    if(pending)return;
+    pending=true;
+    requestAnimationFrame(()=>{pending=false;addControls()});
+  };
+  new MutationObserver(records=>{
+    if(records.some(r=>Array.from(r.addedNodes).some(n=>n.nodeType===1 && (n.matches(targets)||n.querySelector(targets)))))refresh();
+  }).observe(document,{childList:true,subtree:true});
+  refresh();
 })();

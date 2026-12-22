@@ -1,0 +1,36 @@
+name: ProPulse Professionals Android build
+on:
+  push:
+    branches: [release/professionals-7.0.3-permanent-key]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: node --test android-professionals/tests/startup.test.cjs
+      - run: npm ci
+        working-directory: frontend
+      - run: gradle --no-daemon :app:assembleConnectedRelease
+        working-directory: android-professionals
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ProPulse-7.0.3-unsigned-for-signing
+          path: android-professionals/app/build/outputs/apk/connected/release/*unsigned.apk
+          if-no-files-found: error
+          retention-days: 14
