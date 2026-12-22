@@ -3,15 +3,17 @@
   const bridge = window.ProPulseAndroid;
   const send = data => bridge.postMessage(JSON.stringify(data));
   // Signal first render independently of slow images or third-party scripts.
-  let rendered = false, blankSince = Date.now(), warned = false;
+  let acknowledged = false, rendered = false, blankSince = Date.now(), warned = false;
   function checkPage() {
     const root = document.getElementById('root');
     const visible = root && !root.querySelector('[data-seo-static-fallback]') && (root.innerText.trim() || root.querySelector('input,button,canvas,video'));
-    if (visible && !rendered) {
+    if (visible && !acknowledged) {
+      firstRender.disconnect();
       rendered = true;
       warned = false;
       send({action:'ready'});
     } else if (!visible && rendered) {
+      acknowledged = false;
       rendered = false;
       blankSince = Date.now();
     } else if (!visible && !warned && Date.now() - blankSince > 14000) {
@@ -19,7 +21,11 @@
       send({action:'blank'});
     }
   }
+  // Watch the initial mount even if a subresource delays the load events.
+  const firstRender = new MutationObserver(checkPage);
+  firstRender.observe(document, {childList:true, subtree:true, characterData:true});
   document.addEventListener('DOMContentLoaded',checkPage);
+  // Repeat until Android confirms it actually dismissed the overlay.
   setInterval(checkPage,1000);
   let auth, pending;
   function finish(message) {
@@ -30,8 +36,10 @@
     pending = null;
   }
   bridge.onmessage = event => {
-    if(JSON.parse(event.data).request){window.ppReply?.(JSON.parse(event.data));return;}
-    const { state, token, error } = JSON.parse(event.data);
+    const response = JSON.parse(event.data);
+    if (response.action === 'readyAck') { acknowledged = rendered; return; }
+    if (response.request) { window.ppReply?.(response); return; }
+    const { state, token, error } = response;
     if (!pending || pending.state !== state) return;
     if (!pending.button.isConnected || pending.url !== location.href || error === 'cancelled') return finish('');
     try {
