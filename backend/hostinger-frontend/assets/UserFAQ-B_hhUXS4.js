@@ -1,1 +1,0 @@
-import{t as e}from"./UserFAQ-B-WUAR8S.js";import{n as t,t as n}from"./PublicSiteChrome-q8ia1glj.js";import{t as r}from"./vendor-ISMV1Pk4.js";var i=r();function a(){return i.jsxs(`div`,{className:`website-faq-page customer-faq-page`,children:[i.jsx(t,{}),i.jsx(e,{variant:`page`,audience:`homeowner`}),i.jsx(n,{})]})}export{a as default};

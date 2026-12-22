@@ -1,1 +1,0 @@
-import{t as e}from"./UserHeader-6-KJXvo1.js";import{t}from"./UserFAQ-B-WUAR8S.js";import{t as n}from"./vendor-ISMV1Pk4.js";var r=n();function i(){return r.jsxs(`div`,{className:`website-faq-page professional-faq-page`,children:[r.jsx(e,{}),r.jsx(t,{variant:`page`,audience:`professional`})]})}export{i as default};
