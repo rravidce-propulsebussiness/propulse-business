@@ -47,3 +47,9 @@ Run `CHROME_PATH=/path/to/chromium python tests/local_web.py` with Python Playwr
 ### Signing continuity for 7.0 and later
 
 Use the existing Professionals PKCS12 with alias `professionals-qa`. Keep the encrypted keystore and its password in separate protected backups outside Git. Do not generate another key if the original cannot be found. With JDK 17 and Android build tools on PATH, inject `PROPULSE_SIGNING_PASSWORD` from secure storage and run `python sign_update.py previous.apk unsigned.apk candidate.apk --keystore /secure/path/qa.p12`. The signer and staging commands enforce the certificate used by 7.0 and 7.0.1. The fingerprint cannot recover a lost private key.
+
+## Encrypted backup for the pending 7.0.3 signing migration
+
+At the owner's explicit request, the encrypted permanent signing backup for ProPulse Professionals 7.0.3 (version code 13) is preserved in this repository. See the [signing backup and restore guide](signing/README.md) for the exact encrypted filenames, public certificate fingerprints, verification steps, and future signing workflow. Recovery credentials remain separately saved as `ProPulse-Release-Recovery.txt`; never commit that file, a password, or an unencrypted private key.
+
+The prepared permanent identity differs from the signer of earlier 7.x installations and requires a one-time uninstall and reinstall. This backup-only change does not switch the existing application, signing-script pin, live update feed, Google OAuth configuration, or deployment. The migration is still pending; the runtime and existing-release instructions above remain unchanged. Use the reviewed permanent-identity release source described in the guide for subsequent same-key updates, and reuse the saved key instead of generating another one.
