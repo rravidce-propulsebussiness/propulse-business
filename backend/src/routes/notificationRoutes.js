@@ -31,6 +31,18 @@ router.post('/android-device/test',professional,testLimit,async(req,res)=>{
     return res.json({accepted:true});
   }catch{return res.status(503).json({error:'Test alert unavailable. Try again later.'});}
 });
+router.get('/mobile-operation',writeLimit,async(req,res)=>{
+  res.setHeader('Cache-Control','private, no-store');
+  const key=req.get('Idempotency-Key')||'';
+  if(req.get('X-ProPulse-Owner')!==req.user.role+':'+req.user.id)return res.sendStatus(403);
+  if(!/^[A-Za-z0-9._:-]{8,128}$/.test(key))return res.sendStatus(400);
+  try{
+    const {rows}=await require('../config/database').query(
+      `SELECT status FROM api_idempotency_keys WHERE user_id=$1 AND idempotency_key=$2
+        AND expires_at>CURRENT_TIMESTAMP LIMIT 2`,[req.user.id,key]);
+    return res.json({status:rows.length===1?rows[0].status:'unknown'});
+  }catch{return res.sendStatus(503);}
+});
 router.get('/mobile-changes',async(req,res)=>{
   res.setHeader('Cache-Control','private, no-store');
   if(!['business','lead_partner'].includes(req.user.role))return res.sendStatus(403);

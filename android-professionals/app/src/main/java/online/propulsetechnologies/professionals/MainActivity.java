@@ -176,7 +176,6 @@ public final class MainActivity extends Activity {
         }
         vault=new LocalVault(getApplicationContext());
         storage.execute(()->PrivateDocuments.clear(this));
-        Updates.check(this,false);
         LocalSite site=new LocalSite(getAssets());
         Set<String> origins=Collections.singleton(BASE);
         WebViewCompat.addWebMessageListener(web,"ProPulseAndroid",origins,(v,message,origin,main,proxy)->{
@@ -366,7 +365,7 @@ public final class MainActivity extends Activity {
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==ALERT_PERMISSION){if(!DeviceAlerts.owner(this).isEmpty())DeviceAlerts.enable(this,DeviceAlerts.permitted(this));
         if(testAfterPermission&&DeviceAlerts.permitted(this))DeviceAlerts.testRegistration(this);
         testAfterPermission=false;}}
-    @Override protected void onResume(){super.onResume();pollHandler.removeCallbacks(pollTask);pollHandler.post(pollTask);if(DeviceAlerts.isEnabled(this)&&!DeviceAlerts.owner(this).isEmpty())DeviceAlerts.setOwner(this,DeviceAlerts.owner(this));}
+    @Override protected void onResume(){super.onResume();Updates.check(this,false);pollHandler.removeCallbacks(pollTask);pollHandler.post(pollTask);if(DeviceAlerts.isEnabled(this)&&!DeviceAlerts.owner(this).isEmpty())DeviceAlerts.setOwner(this,DeviceAlerts.owner(this));}
     private static WebResourceResponse response(int status,String reason){
         return new WebResourceResponse("text/plain","UTF-8",status,reason,Collections.<String,String>emptyMap(),new ByteArrayInputStream(new byte[0]));
     }

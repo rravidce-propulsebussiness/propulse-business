@@ -97,6 +97,15 @@ final class LocalVault extends SQLiteOpenHelper {
                 JSONObject record=new JSONObject().put("owner",owner).put("issued",now).put("user",q.getJSONObject("user"));
                 write(db,"session",record.toString(),now+LEASE,false);
                 db.delete("records","pinned=0 AND expiry<=?",new String[]{Long.toString(now)});
+            }else if(op.startsWith("public-")){
+                String name=q.getString("name");
+                if(!name.matches("cities|customer-flows/(build|design|property)|choices-(build|design|property)"))
+                    throw new SecurityException();
+                String id="catalog:"+name;
+                if("public-get".equals(op))result.put("value",read(db,id,now));
+                else if("public-delete".equals(op))db.delete("records","k=?",new String[]{hash(id)});
+                else if("public-put".equals(op))write(db,id,q.getString("value"),now+86400000L,true);
+                else throw new SecurityException();
             }else if("session".equals(op)){
                 if(active!=null)result.put("value",active.toString());
             }else{

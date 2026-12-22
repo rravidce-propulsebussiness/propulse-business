@@ -140,29 +140,61 @@
     if(start!==epoch)return;
     const saved=generated?null:await get(key);
     if(!saved||navigator.onLine){
-      const res=await (source||network(url.href,{credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(20000)}));
+      const partial=generated?null:await get(key+':partial');
+      const offset=partial?.etag&&partial.count?partial.count*393216:0;
+      const res=await (source||network(url.href,{credentials:'same-origin',redirect:'error',
+        headers:offset?{Range:'bytes='+offset+'-','If-Range':partial.etag}:{},signal:AbortSignal.timeout(60000)}));
       if(!res.ok||start!==epoch){
         if(start===epoch&&[403,404,401].includes(res.status))await remove(key);
+        if(start===epoch&&[403,404,401,416].includes(res.status))await remove(key+':partial');
         throw Error();
       }
       const type=res.headers.get('content-type')?.split(';')[0];
-      if(!['application/pdf','image/png','image/jpeg','image/webp','text/csv'].includes(type))throw Error();
-      const reader=res.body.getReader(),chunks=[];
-      let size=0;
+      if(!['application/pdf','image/png','image/jpeg','image/webp','video/mp4','text/csv'].includes(type))throw Error();
+      const etag=res.headers.get('etag');
+      const resume=res.status===206;
+      if(resume&&(!offset||etag!==partial.etag||type!==partial.type||
+        !res.headers.get('content-range')?.startsWith('bytes '+offset+'-')))throw Error();
+      const revision=resume?partial.revision:crypto.randomUUID();
+      const available=Number(res.headers.get('content-length'));
+      const reader=res.body.getReader();
+      let size=resume?offset:0,count=resume?partial.count:0;
+      const buffer=new Uint8Array(393216);
+      let used=0;
+      async function savePart(){
+        const data=await new Promise((resolve,reject)=>{
+          const file=new FileReader();
+          file.onload=()=>resolve(file.result.split(',')[1]);
+          file.onerror=reject;
+          file.readAsDataURL(new Blob([buffer.subarray(0,used)]));
+        });
+        if(start!==epoch)throw Error();
+        await put(key+':'+revision+':'+count,data);
+        count++;
+        if(start!==epoch)throw Error();
+        if(used===buffer.length&&etag?.startsWith('"')&&size<12582912)
+          await put(key+':partial',{type,revision,etag,count});
+        used=0;
+      }
       for(;;){
         const {done,value}=await reader.read();
         if(done)break;
-        if((size+=value.length)>1000000){await reader.cancel();throw Error()}
-        chunks.push(value);
+        size+=value.length;
+        if(size>12582912){await reader.cancel();throw Error()}
+        for(let pos=0;pos<value.length;){
+          const n=Math.min(value.length-pos,buffer.length-used);
+          buffer.set(value.subarray(pos,pos+n),used);used+=n;pos+=n;
+          if(used===buffer.length)await savePart();
+        }
       }
-      const data=await new Promise((resolve,reject)=>{
-        const reader=new FileReader();
-        reader.onload=()=>resolve(reader.result.split(',')[1]);
-        reader.onerror=reject;
-        reader.readAsDataURL(new Blob(chunks,{type}));
-      });
-      if(start!==epoch)return;
-      await put(key,{data,type});
+      if(available&&!res.headers.has('content-encoding')&&size!==available+(resume?offset:0))throw Error();
+      if(resume&&Number(res.headers.get('content-range').split('/')[1])!==size)throw Error();
+      if(used)await savePart();
+      if(start!==epoch||!count)return;
+      await put(key,{type,revision,count,size});
+      if(start===epoch)await remove(key+':partial');
+      if(saved?.revision&&saved.revision!==revision)
+        for(let i=0;i<saved.count&&start===epoch;i++)await remove(key+':'+saved.revision+':'+i);
     }
     if(start===epoch)post({action:'document',name:key,owner});
   }
@@ -171,9 +203,9 @@
     if(!owner||!a||event.defaultPrevented)return;
     const url=new URL(a.href,location.href);
     const generated=url.protocol==='blob:'&&a.download.toLowerCase().endsWith('.csv');
-    if(url.origin!==location.origin||(!generated&&!/^\/uploads\/.+\.(pdf|jpe?g|webp|png)$/i.test(url.pathname)))return;
+    if(url.origin!==location.origin||(!generated&&!/^\/uploads\/.+\.(pdf|jpe?g|webp|png|mp4)$/i.test(url.pathname)))return;
     event.preventDefault();
-    openDocument(url,generated).catch(()=>show('Document unavailable. Reconnect or choose a supported file up to 1 MB.'));
+    openDocument(url,generated).catch(()=>show('Document unavailable. Reconnect or choose a supported file up to 12 MiB.'));
   },true);
   function allowed(path){
     if(!owner)return false;
@@ -278,6 +310,51 @@
     schedule(5000);
     return response({authenticated:true,user:record.user});
   }
+  // Persist only the random request key and a digest. Never retain payment bodies or retry a write.
+  const inFlight=new Set();
+  async function guardedWrite(input,init,path,start,requestKey){
+    const fingerprint=path+'\n'+String(init.body||'');
+    const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(fingerprint));
+    const name='queue:operation:'+Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
+    const blocked=message=>new Response(JSON.stringify({error:message,code:'PAYMENT_REVIEW'}),{status:409});
+    if(start!==epoch||inFlight.has(name))return blocked('This request is already being checked.');
+    inFlight.add(name);
+    const unknown='Payment result unknown. Check transaction history before continuing. Nothing was retried.';
+    try{
+      const saved=await get(name);
+      if(start!==epoch)return offline();
+      if(saved){
+        const state=await network('/api/notifications/mobile-operation',{
+          credentials:'include',cache:'no-store',signal:AbortSignal.timeout(8000),
+          headers:{'Idempotency-Key':saved.key,'X-ProPulse-Owner':owner}
+        });
+        if(start!==epoch)return offline();
+        if(!state.ok)return blocked(unknown);
+        const result=await state.json();
+        if(start!==epoch)return offline();
+        if(result.status==='completed'){
+          await remove(name);
+          return blocked('Previous request completed. Refresh transaction history to confirm the result.');
+        }
+        if(result.status==='processing')return blocked('The server is still processing the previous request. Check again later.');
+        if(result.status==='unknown'&&confirm(unknown+' Have you verified the previous request was unsuccessful and want to clear this warning?')){
+          await remove(name);
+          return blocked('No request sent. Review all details before submitting again.');
+        }
+        return blocked(unknown);
+      }
+      await put(name,{key:requestKey,at:Date.now()});
+      if(start!==epoch)return offline();
+      const headers=new Headers(init.headers);
+      headers.set('X-ProPulse-Owner',owner);
+      const res=await network(input,{...init,headers});
+      if(start!==epoch)return offline();
+      if(res.status>=500)return blocked(unknown);
+      if(![408,409,425].includes(res.status))await remove(name);
+      return res;
+    }catch{return blocked(unknown)}
+    finally{inFlight.delete(name)}
+  }
   window.fetch=async(input,init={})=>{
     const url=new URL(input?.url||input,location.href);
     if(url.origin!==location.origin||!url.pathname.startsWith(api))return network(input,init);
@@ -292,6 +369,28 @@
     if(boot&&localStorage.getItem('pp-signed-out'))return response({authenticated:false});
     if(owner&&Date.now()>=expires){expire();return offline()}
     const start=epoch, key='view:'+path+url.search;
+    if(method==='GET'&&!url.search&&/^(cities|customer-flows\/(build|design|property))$/.test(path)){
+      let live;
+      try{
+        if(navigator.onLine)live=await network(input,init);
+        if(live?.ok){
+          live.clone().json().then(data=>{
+            if(!data.degraded&&!data.unavailable)return storage('public-put',path,project(data,path));
+          }).catch(()=>{});
+          return live;
+        }
+        if(live&&live.status<500){
+          await storage('public-delete',path).catch(()=>{});
+          return live;
+        }
+      }catch(error){if(init.signal?.aborted)throw error}
+      const saved=await storage('public-get',path).catch(()=>null);
+      if(saved){
+        show('Saved catalog · Connect before submitting');
+        return response(saved);
+      }
+      return live||offline();
+    }
     const cacheable=method==='GET'&&allowed(path);
     const read=path.match(/^notifications\/(\d+)\/read$/);
     if(!navigator.onLine||(!verified&&owner&&!auth)){
@@ -313,7 +412,8 @@
     let res;
     try{
       const opts=boot?{...init,signal:AbortSignal.timeout(3500)}:init;
-      res=await network(input,opts);
+      const requestKey=owner&&method!=='GET'&&new Headers(init.headers).get('Idempotency-Key');
+      res=requestKey?await guardedWrite(input,opts,path,start,requestKey):await network(input,opts);
     }catch(e){
       if(start!==epoch)return offline();
       if(boot)return resume();
@@ -350,6 +450,8 @@
   addEventListener('pageshow',()=>schedule());
   window.ppLocal={
     track,
+    signedIn:()=>!!owner,
+    choices:(flow,value)=>storage(value===undefined?'public-get':value===null?'public-delete':'public-put','choices-'+flow,value),
     getDraft:name=>owner?get('draft:'+name):Promise.resolve(null),
     saveDraft:(name,value)=>put('draft:'+name,value),
     discard:name=>remove('draft:'+name),

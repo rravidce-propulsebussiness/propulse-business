@@ -9,6 +9,7 @@ import androidx.core.content.FileProvider;
 import java.io.*;
 import java.util.*;
 import org.json.JSONObject;
+import org.json.JSONTokener;
 
 // Persist only the encrypted record. Grant a single temporary file to the chosen viewer.
 final class PrivateDocuments {
@@ -18,6 +19,7 @@ final class PrivateDocuments {
             case "image/png":return "png";
             case "image/webp":return "webp";
             case "image/jpeg":return "jpg";
+            case "video/mp4":return "mp4";
             default:return "csv";
         }
     }
@@ -34,6 +36,7 @@ final class PrivateDocuments {
             case "image/png":return header.startsWith("\u0089PNG\r\n\032\n");
             case "image/jpeg":return header.startsWith("\u00ff\u00d8\u00ff");
             case "image/webp":return header.startsWith("RIFF")&&header.endsWith("WEBP");
+            case "video/mp4":return header.startsWith("ftyp",4);
             case "text/csv":return true;
             default:return false;
         }
@@ -44,12 +47,25 @@ final class PrivateDocuments {
         if(!read.getString("name").matches("document:[a-f0-9]{64}"))return;
         JSONObject record=new JSONObject(vault.execute(read).getString("value"));
         String type=record.getString("type");
-        byte[] data=android.util.Base64.decode(record.getString("data"),android.util.Base64.NO_WRAP);
-        if(!valid(type,data))throw new IOException();
+        String base=read.getString("name");
+        int count=record.getInt("count");
+        String revision=record.getString("revision");
+        if(count<1||count>32||!revision.matches("[a-f0-9-]{36}"))throw new IOException();
         File dir=folder(a);
         dir.mkdirs();
         File file=File.createTempFile("ProPulse-","."+extension(type),dir);
-        try(FileOutputStream out=new FileOutputStream(file)){out.write(data);}
+        try(FileOutputStream out=new FileOutputStream(file)){
+            int total=0;
+            for(int i=0;i<count;i++){
+                read.put("name",base+":"+revision+":"+i);
+                String value=vault.execute(read).getString("value");
+                byte[] part=android.util.Base64.decode((String)new JSONTokener(value).nextValue(),android.util.Base64.NO_WRAP);
+                if(part.length>393216||(i==0&&!valid(type,part)))throw new IOException();
+                out.write(part);
+                total+=part.length;
+            }
+            if(total!=record.getInt("size"))throw new IOException();
+        }catch(Exception ex){file.delete();throw ex;}
         new Handler(Looper.getMainLooper()).postDelayed(()->file.delete(),300000);
         a.runOnUiThread(()->{
             if(a.isFinishing()||a.isDestroyed()||!file.exists())return;

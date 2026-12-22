@@ -229,12 +229,35 @@ export default function RequirementWizard({ flowKey, onCompletionChange, embedde
   const [state, setState] = useState({ loading: true, saving: false, error: '', success: false })
   const mounted = useRef(true)
   const onCompletionChangeRef = useRef(onCompletionChange)
+  const [draftFlow,setDraftFlow]=useState('')
+  const localForm=window.ppLocal&&!projectQuote&&['build','design','property'].includes(flowKey)
+  useEffect(()=>{
+    if(!localForm||draftFlow!==flowKey||!flow||state.loading||state.saving||state.success)return
+    const local=window.ppLocal
+    const timer=setTimeout(()=>{
+      if(local.signedIn()){
+        local.saveDraft('requirement-'+flowKey,{version:flow.versionId,answers,contact,cityId,quoteAreaSqft,submissionKey})
+          .catch(()=>setState(x=>({...x,error:'Could not save draft on this phone.'})))
+      }else{
+        // Anonymous users share this device. Persist catalog choices only, never contact or free text.
+        const selected={}
+        for(const q of flow.questions||[]){
+          const value=answers[q.questionKey]
+          if(q.questionType!=='location'&&typeof value==='string'&&value&&(q.options||[]).some(o=>o.value===value||o.optionValue===value))
+            selected[q.questionKey]=value
+        }
+        local.choices(flowKey,{version:flow.versionId,answers:selected}).catch(()=>{})
+      }
+    },350)
+    return ()=>clearTimeout(timer)
+  },[localForm,draftFlow,flowKey,flow,answers,contact,cityId,quoteAreaSqft,submissionKey,state.loading,state.saving,state.success])
   const theme = THEMES[flowKey] || THEMES.build
   const isQuotationFlow = flowKey === 'build'
 
   useEffect(()=>{onCompletionChangeRef.current=onCompletionChange},[onCompletionChange])
 
   useEffect(() => {
+    let active=true
     mounted.current = true
     onCompletionChangeRef.current?.(false)
     queueMicrotask(()=>{
@@ -243,7 +266,7 @@ export default function RequirementWizard({ flowKey, onCompletionChange, embedde
       setState({ loading: true, saving: false, error: '', success: false })
     })
 
-    Promise.all([publicRequest('/customer-flows/' + flowKey), publicRequest('/cities').catch(() => []), publicRequest('/contact?audience=website').catch(() => ({}))]).then(([data, cityData, websiteContact]) => {
+    Promise.all([publicRequest('/customer-flows/' + flowKey), publicRequest('/cities').catch(() => []), publicRequest('/contact?audience=website').catch(() => ({}))]).then(async ([data, cityData, websiteContact]) => {
       if (data?.unavailable) throw new Error(data.message || 'This requirement form is temporarily unavailable. Please try again shortly.')
       if (data?.flowType !== 'requirement') throw new Error('This requirement form is not available.')
       if (!mounted.current) return
@@ -298,6 +321,21 @@ export default function RequirementWizard({ flowKey, onCompletionChange, embedde
         initialAnswers.finish_quality = packageParam
       }
 
+      if(localForm){
+        const local=window.ppLocal
+        const saved=await (local.signedIn()?local.getDraft('requirement-'+flowKey):local.choices(flowKey)).catch(()=>null)
+        if(!active)return
+        if(saved&&saved.version===data.versionId){
+          initialAnswers={...saved.answers,...initialAnswers}
+          if(!initialContact.phone&&saved.contact){
+            initialContact=saved.contact
+            initialCityId=saved.cityId
+            initialSubmissionKey=saved.submissionKey
+            setQuoteAreaSqft(saved.quoteAreaSqft||'')
+          }
+        }
+        setDraftFlow(flowKey)
+      }
       const initialCity = loadedCities.find(city => String(city.id) === String(initialCityId))
       setAnswers(initialAnswers)
       setContact(initialContact)
@@ -308,8 +346,8 @@ export default function RequirementWizard({ flowKey, onCompletionChange, embedde
       setState({ loading: false, saving: false, error: '', success: false })
     }).catch(error => mounted.current && setState({ loading: false, saving: false, error: error.message, success: false }))
 
-    return () => { mounted.current = false }
-  }, [flowKey])
+    return () => { active=false; mounted.current = false }
+  }, [flowKey,localForm])
 
   const professionalQuoteMode=Boolean(projectQuote)
   const questions = useMemo(() => (flow?.questions || [])
@@ -644,10 +682,21 @@ export default function RequirementWizard({ flowKey, onCompletionChange, embedde
             property_type: answers.project_type || answers.property_type || '',
           }
         : answers
+      let token=flow.flowToken
+      if(window.ppLocal&&!token){
+        const current=await publicRequest('/customer-flows/'+flowKey)
+        if(!current.flowToken)throw Error('Reconnect to submit your saved form.')
+        if(current.versionId!==flow.versionId)throw Error('The form has changed. Reopen it and review before submitting.')
+        token=current.flowToken
+      }
       const result = await publicRequest('/customer-flows/' + flowKey + '/submit', {
         method: 'POST',
-        body: JSON.stringify({ flowToken: flow.flowToken, answers: submitAnswers, contact: { ...contact, phone }, consent: true, submissionKey, website })
+        body: JSON.stringify({ flowToken: token, answers: submitAnswers, contact: { ...contact, phone }, consent: true, submissionKey, website })
       })
+      if(localForm){
+        const local=window.ppLocal
+        await (local.signedIn()?local.discard('requirement-'+flowKey):local.choices(flowKey,null)).catch(()=>{})
+      }
       const referenceUpload = await uploadInteriorReferences(referenceFiles,result?.leadId)
       if (flowKey === 'build' && quotation && contact.email && result?.leadId) {
         try {

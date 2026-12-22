@@ -1,6 +1,7 @@
 """Stage a previously signed, separately QA-approved direct release locally. Never upload."""
 import argparse
 import hashlib
+import getpass
 import json
 import pathlib
 import re
@@ -25,6 +26,8 @@ if __name__ == '__main__':
     parser.add_argument('candidate', type=pathlib.Path)
     parser.add_argument('staging', type=pathlib.Path)
     parser.add_argument('--production-sha256', required=True)
+    parser.add_argument('--keystore', required=True, type=pathlib.Path)
+    parser.add_argument('--alias', required=True)
     args = parser.parse_args()
     cert = args.production_sha256.replace(':','').lower()
     if not re.fullmatch('[a-f0-9]{64}', cert):
@@ -39,4 +42,8 @@ if __name__ == '__main__':
     if inspect(staged, cert) != (current, version):
         raise SystemExit('Staged file mismatch')
     metadata = dict(versionCode=current, versionName=version, sha256=hashlib.sha256(staged.read_bytes()).hexdigest())
+    metadata['signature'] = subprocess.check_output([
+        'java', str(pathlib.Path(__file__).with_name('SignUpdate.java')), str(args.keystore),
+        args.alias, cert, str(current), version, metadata['sha256']
+    ], input=getpass.getpass('PKCS12 password: ')+'\n', text=True).strip()
     (args.staging / 'latest.json').write_text(json.dumps(metadata)+'\n', encoding='utf-8')
