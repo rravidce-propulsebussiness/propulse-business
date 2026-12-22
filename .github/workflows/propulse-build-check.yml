@@ -1,7 +1,7 @@
 name: ProPulse Professionals Android build
 on:
   push:
-    branches: [release/professionals-7.0.3-permanent-key]
+    branches: [release/professionals-703-continuity]
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,6 +24,7 @@ jobs:
         with:
           gradle-version: '8.9'
       - run: node --test android-professionals/tests/startup.test.cjs
+      - run: PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH" python3 android-professionals/tests/signing_identity.py
       - run: npm ci
         working-directory: frontend
       - run: gradle --no-daemon :app:assembleConnectedRelease

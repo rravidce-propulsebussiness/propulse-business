@@ -1,4 +1,4 @@
-"""Sign a Professionals update with the permanent 7.0.3+ key. Never regenerate it."""
+"""Sign a Professionals update with the original 7.0.2 key. Never regenerate it."""
 import argparse
 import hashlib
 import os
@@ -13,7 +13,7 @@ def main():
     parser.add_argument('unsigned', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--keystore', required=True, type=Path)
-    parser.add_argument('--alias', default='professionals')
+    parser.add_argument('--alias', required=True)
     args = parser.parse_args()
     previous, _ = inspect(args.previous)
     if args.output.exists():
@@ -35,7 +35,7 @@ def main():
             raise SystemExit('Version code must increase')
         subprocess.run(['zipalign','-c','-P','16','4',str(candidate)],check=True)
         os.link(candidate,args.output)
-        print(f'Verified Professionals {version} ({code}) with the permanent 7.0.3+ signer')
+        print(f'Verified Professionals {version} ({code}) with the original 7.0.2 signer')
 
 if __name__ == '__main__':
     main()
