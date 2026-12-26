@@ -1,1 +1,0 @@
-import{t}from"./UserFAQ-D4NX9xri.js";import{n,t as e}from"./PublicSiteChrome-CXz6J9kE.js";import{t as r}from"./vendor-DetZhINf.js";var i=r();function a(){return i.jsxs(`div`,{className:`website-faq-page customer-faq-page`,children:[i.jsx(n,{}),i.jsx(t,{variant:`page`,audience:`homeowner`}),i.jsx(e,{})]})}export{a as default};
