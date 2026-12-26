@@ -1,1 +1,0 @@
-import{a as e,l as t,o as n,t as r}from"./vendor-ISMV1Pk4.js";import{g as i,h as a}from"./index-B80iHqwN.js";var o=r();function s(){let r=t(),s=a(),c=i();return s?c?.role===`admin`?o.jsx(n,{}):o.jsx(e,{to:`/dashboard`,replace:!0}):o.jsx(e,{to:`/login`,state:{from:r},replace:!0})}export{s as default};

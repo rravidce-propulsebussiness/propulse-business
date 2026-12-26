@@ -1,0 +1,1 @@
+import{a,l as r,o,t}from"./vendor-DetZhINf.js";import{_ as i,g as e}from"./index-YmuQKuqO.js";var n=t();function s(){let t=r(),s=e(),c=i();return s?c?.role===`admin`?n.jsx(o,{}):n.jsx(a,{to:`/dashboard`,replace:!0}):n.jsx(a,{to:`/login`,state:{from:t},replace:!0})}export{s as default};

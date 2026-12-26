@@ -1,0 +1,1 @@
+import{r}from"./rolldown-runtime-BLXQ4ufn.js";import{g as t,u as n}from"./vendor-DetZhINf.js";import{g as e,h as i,x as a}from"./index-YmuQKuqO.js";var o=r(t(),1);function s(){let r=n();return o.useCallback(async(t,n={})=>{if(!e())throw i(),r(`/login`,{replace:!0}),Error(`Your admin session has expired. Please sign in again.`);return a(t,n)},[r])}export{s as t};
