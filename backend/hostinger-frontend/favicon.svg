@@ -1,15 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-labelledby="title desc">
-<title id="title">ProPulse</title>
-<desc id="desc">ProPulse brand icon</desc>
-<defs><linearGradient id="orange" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#f57a2f"/><stop offset="1" stop-color="#d84b19"/></linearGradient></defs>
-<rect width="96" height="96" rx="18" fill="#fff"/>
-<g transform="translate(2 7) scale(.92)">
-<path d="M10 55V38L24 29V55Z" fill="url(#orange)"/>
-<path d="M29 55V22L43 12V55Z" fill="#071b2e"/>
-<path d="M48 55V7L63 18V55Z" fill="#071b2e"/>
-<path d="M65 10H86c15 0 25 8 25 20 0 12-10 20-25 20H72V38h14c7 0 11-3 11-8s-4-8-11-8H65Z" fill="url(#orange)"/>
-<path d="M40 56 65 34 84 50" fill="none" stroke="#e85d24" stroke-width="5" stroke-linecap="square" stroke-linejoin="miter"/>
-<path d="M18 58c18-9 47-11 83 0" fill="none" stroke="#071b2e" stroke-width="4" stroke-linecap="round"/>
-<rect x="67" y="45" width="4" height="4" fill="#071b2e"/><rect x="73" y="45" width="4" height="4" fill="#071b2e"/>
-<rect x="67" y="51" width="4" height="4" fill="#071b2e"/><rect x="73" y="51" width="4" height="4" fill="#071b2e"/>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 900 900"><title id="title">Propulse</title><rect width="900" height="900" rx="120" fill="#fff"/><g transform="translate(150 38)">
+<path id="P-Roof-Pillar-Circuit" fill="#0F2A3F" fill-rule="evenodd" d="M0 824 V206.25 L330 0 L600 168.75 V348 C600 457.35 511.35 546 402 546 H148 V824 H94 V634 L122 606 V468.62 A22 22 0 1 0 102 468.62 V597.72 L74 625.72 V824 H38 V611 L66 583 V353.62 A22 22 0 1 0 46 353.62 V574.72 L18 602.72 V824 Z M148 209.75 L330 96 L512 209.75 V454 H148 Z"/>
+<path id="Pendant" fill="#F36B12" fill-rule="evenodd" d="M321 101.625 L330 96 L339 101.625 V158.6 C371 162.84 396 190 396 218 C396 242 264 242 264 218 C264 190 289 162.84 321 158.6 Z M283 214 C283 224.67 377 224.67 377 214 C377 203.33 283 203.33 283 214 Z"/>
+<path id="Cushion" fill="#F36B12" fill-rule="evenodd" d="M248 292 C241 273 256 259 273 262 Q330 272 387 262 C404 259 419 273 412 292 L389 353 Q330 347 271 353 Z"/>
+<path id="Armchair" fill="#F36B12" fill-rule="evenodd" d="M206 341 C196 321 210 309 228 314 Q239 317 246 334 L260 371 Q330 364 400 371 L414 334 Q421 317 432 314 C450 309 464 321 454 341 L426 397 Q421 407 409 410 L419 454 H400 L382 411 H278 L260 454 H241 L251 410 Q239 407 234 397 Z"/>
 </g></svg>
